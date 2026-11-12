@@ -8,11 +8,14 @@ com\storeservice\service\StoreService.class
 com\storeservice\security\JwtService.class
 com\storeservice\service\StoreEmployeeService.class
 com\storeservice\dto\AuthUserResponse.class
+com\storeservice\controller\InternalStoreController.class
 com\storeservice\model\EmploymentStatus.class
 com\storeservice\model\StoreOperatingHours.class
+com\storeservice\dto\InternalStoreResponse.class
 com\storeservice\controller\StoreEmployeeController.class
 com\storeservice\dto\StoreEmployeeResponse.class
 com\storeservice\repository\StoreOperatingHoursRepository.class
+com\storeservice\security\InternalServiceKeyFilter.class
 com\storeservice\dto\StoreOperatingHoursResponse.class
 com\storeservice\exception\StoreEmployeeNotFoundException.class
 com\storeservice\repository\StoreEmployeeRepository.class
@@ -21,6 +24,7 @@ com\storeservice\exception\EmployeeAssignmentConflictException.class
 com\storeservice\dto\StoreEmployeeStatusRequest.class
 com\storeservice\dto\StoreRequest.class
 com\storeservice\exception\GlobalExceptionHandler.class
+com\storeservice\dto\OnlineStoreResponse.class
 com\storeservice\dto\StoreOperatingHoursRequest.class
 com\storeservice\dto\StoreEmployeeUpdateRequest.class
 com\storeservice\controller\StoreController.class

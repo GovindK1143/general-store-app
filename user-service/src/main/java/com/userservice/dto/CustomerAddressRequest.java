@@ -1,5 +1,11 @@
+
 package com.userservice.dto;
 
+import java.math.BigDecimal;
+
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -45,7 +51,17 @@ public record CustomerAddressRequest(
         String pincode,
 
         @Size(max = 150)
-        String landmark
+        String landmark,
+
+        @DecimalMin(value = "-90.0")
+        @DecimalMax(value = "90.0")
+        @Digits(integer = 3, fraction = 7)
+        BigDecimal latitude,
+
+        @DecimalMin(value = "-180.0")
+        @DecimalMax(value = "180.0")
+        @Digits(integer = 3, fraction = 7)
+        BigDecimal longitude
 
 ) {
 }

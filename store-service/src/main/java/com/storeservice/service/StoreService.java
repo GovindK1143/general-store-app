@@ -6,6 +6,7 @@ import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.storeservice.dto.OnlineStoreResponse;
 import com.storeservice.dto.StoreRequest;
 import com.storeservice.dto.StoreResponse;
 import com.storeservice.exception.DuplicateStoreCodeException;
@@ -13,6 +14,7 @@ import com.storeservice.exception.StoreNotFoundException;
 import com.storeservice.model.Store;
 import com.storeservice.model.StoreStatus;
 import com.storeservice.repository.StoreRepository;
+import com.storeservice.dto.InternalStoreResponse;
 
 import lombok.RequiredArgsConstructor;
 
@@ -27,7 +29,8 @@ public class StoreService {
 
         validateRequest(request);
 
-        String storeCode = normalizeStoreCode(request.getStoreCode());
+        String storeCode =
+                normalizeStoreCode(request.getStoreCode());
 
         if (storeRepository.existsByStoreCodeIgnoreCase(storeCode)) {
             throw new DuplicateStoreCodeException(
@@ -62,13 +65,32 @@ public class StoreService {
         return toResponse(store);
     }
 
-    public StoreResponse updateStore(Long id, StoreRequest request) {
+    // =========================================================
+    // GET ONLINE-ELIGIBLE STORES
+    // =========================================================
+
+    @Transactional(readOnly = true)
+    public List<OnlineStoreResponse> getOnlineEligibleStores() {
+
+        return storeRepository
+                .findByStatusAndOnlineFulfillmentEnabledTrueAndLatitudeIsNotNullAndLongitudeIsNotNullOrderByStoreNameAsc(
+                        StoreStatus.ACTIVE
+                )
+                .stream()
+                .map(this::toOnlineStoreResponse)
+                .toList();
+    }
+
+    public StoreResponse updateStore(
+            Long id,
+            StoreRequest request) {
 
         validateRequest(request);
 
         Store store = getStoreEntity(id);
 
-        String storeCode = normalizeStoreCode(request.getStoreCode());
+        String storeCode =
+                normalizeStoreCode(request.getStoreCode());
 
         storeRepository.findByStoreCodeIgnoreCase(storeCode)
                 .filter(existing -> !existing.getId().equals(id))
@@ -202,6 +224,41 @@ public class StoreService {
                 store.getGstin(),
                 store.getCreatedAt(),
                 store.getUpdatedAt()
+        );
+    }
+
+    private OnlineStoreResponse toOnlineStoreResponse(Store store) {
+
+        return new OnlineStoreResponse(
+                store.getId(),
+                store.getStoreCode(),
+                store.getStoreName(),
+                store.getAddressLine1(),
+                store.getAddressLine2(),
+                store.getCity(),
+                store.getState(),
+                store.getPincode(),
+                store.getLatitude(),
+                store.getLongitude(),
+                store.getMaxDeliveryRadiusKm(),
+                store.getOnlineFulfillmentEnabled(),
+                store.getStatus(),
+                store.getTimezone()
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public InternalStoreResponse getStoreForInventory(Long id) {
+
+        Store store = getStoreEntity(id);
+
+        return new InternalStoreResponse(
+                store.getId(),
+                store.getStoreCode(),
+                store.getStoreName(),
+                store.getOnlineFulfillmentEnabled(),
+                store.getStatus().name(),
+                store.getTimezone()
         );
     }
 }

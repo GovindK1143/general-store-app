@@ -17,7 +17,15 @@ public interface StoreRepository extends JpaRepository<Store, Long> {
 
     boolean existsByStoreCodeIgnoreCase(String storeCode);
 
-    List<Store> findByStatusOrderByStoreNameAsc(StoreStatus status);
+    List<Store> findByStatusOrderByStoreNameAsc(
+            StoreStatus status
+    );
 
     List<Store> findAllByOrderByCreatedAtDesc();
+
+    // Find only stores eligible for online fulfilment.
+    List<Store>
+    findByStatusAndOnlineFulfillmentEnabledTrueAndLatitudeIsNotNullAndLongitudeIsNotNullOrderByStoreNameAsc(
+            StoreStatus status
+    );
 }

@@ -12,6 +12,7 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import com.storeservice.security.InternalServiceKeyFilter;
 
 import com.storeservice.security.JwtAuthFilter;
 
@@ -24,6 +25,8 @@ import lombok.RequiredArgsConstructor;
 public class SecurityConfig {
 
     private final JwtAuthFilter jwtAuthFilter;
+
+    private final InternalServiceKeyFilter internalServiceKeyFilter;
 
     @Bean
     public SecurityFilterChain securityFilterChain(
@@ -50,6 +53,9 @@ public class SecurityConfig {
                                 "/actuator/health",
                                 "/actuator/health/**"
                         ).permitAll()
+
+                        .requestMatchers("/internal/stores/**")
+                        .hasRole("INVENTORY_SERVICE")
 
                         // All remaining endpoints require JWT authentication
                         .anyRequest().authenticated()
@@ -102,6 +108,11 @@ public class SecurityConfig {
                                             """);
                                 }
                         )
+                )
+
+                .addFilterBefore(
+                        internalServiceKeyFilter,
+                        UsernamePasswordAuthenticationFilter.class
                 )
 
                 .addFilterBefore(

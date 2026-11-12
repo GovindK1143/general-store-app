@@ -174,9 +174,22 @@ public class CustomerAddressService {
                 );
     }
 
+
     private void applyRequest(
             CustomerAddress address,
             CustomerAddressRequest request) {
+
+        // Latitude and longitude must be supplied together.
+        boolean latitudePresent = request.latitude() != null;
+        boolean longitudePresent = request.longitude() != null;
+
+        if (latitudePresent != longitudePresent) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Latitude and longitude must both be provided"
+            );
+        }
 
         address.setLabel(request.label().trim());
         address.setRecipientName(request.recipientName().trim());
@@ -194,5 +207,9 @@ public class CustomerAddressService {
                         ? null
                         : landmark.trim()
         );
+
+        address.setLatitude(request.latitude());
+        address.setLongitude(request.longitude());
     }
+
 }

@@ -1,5 +1,7 @@
+
 package com.orderservice.model;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -32,12 +34,14 @@ public class Order {
     @Column(name = "user_id", nullable = false)
     private Long userId;
 
-    // Saved delivery address ID at the time the order was created.
-    // This is an ID from User Service, not a cross-service foreign key.
+    // =========================================================
+    // CUSTOMER DELIVERY ADDRESS SNAPSHOT
+    // =========================================================
+
+    // User Service address ID. No cross-service foreign key.
     @Column(name = "delivery_address_id")
     private Long deliveryAddressId;
 
-    // Address snapshot: preserve the original delivery destination.
     @Column(name = "delivery_address_label", length = 30)
     private String deliveryAddressLabel;
 
@@ -65,6 +69,77 @@ public class Order {
     @Column(name = "delivery_landmark", length = 150)
     private String deliveryLandmark;
 
+
+    // =========================================================
+    // DELIVERY COORDINATES
+    // =========================================================
+
+    @Column(
+            name = "delivery_latitude",
+            precision = 10,
+            scale = 7
+    )
+    private BigDecimal deliveryLatitude;
+
+    @Column(
+            name = "delivery_longitude",
+            precision = 10,
+            scale = 7
+    )
+    private BigDecimal deliveryLongitude;
+
+
+    // =========================================================
+    // STORE FULFILLMENT DETAILS
+    // =========================================================
+
+    // Store selected to fulfill this online order.
+    // This is an ID from Store Service, not a JPA relationship.
+    @Column(name = "fulfillment_store_id")
+    private Long fulfillmentStoreId;
+
+    // Store details captured at order placement time.
+    @Column(name = "store_code_snapshot", length = 30)
+    private String storeCodeSnapshot;
+
+    @Column(name = "store_name_snapshot", length = 150)
+    private String storeNameSnapshot;
+
+    @Column(name = "store_address_snapshot", length = 500)
+    private String storeAddressSnapshot;
+
+    // Distance between customer delivery location and selected store.
+    @Column(
+            name = "store_distance_km",
+            precision = 8,
+            scale = 2
+    )
+    private BigDecimal storeDistanceKm;
+
+
+    // =========================================================
+    // INVENTORY RESERVATION DETAILS
+    // =========================================================
+
+    // Reservation ID returned by Inventory Service.
+    // No cross-service foreign key.
+    @Column(name = "reservation_id")
+    private Long reservationId;
+
+    // RESERVED, COMMITTED, RELEASED or EXPIRED.
+    @Column(name = "reservation_status", length = 20)
+    private String reservationStatus;
+
+    // Unique order-submission key for idempotency.
+    // Database unique index already exists.
+    @Column(name = "idempotency_key", length = 120)
+    private String idempotencyKey;
+
+
+    // =========================================================
+    // ORDER ITEMS
+    // =========================================================
+
     /*
      * One Order can contain multiple OrderItems.
      */
@@ -76,9 +151,11 @@ public class Order {
     )
     private List<OrderItem> items = new ArrayList<>();
 
-    /*
-     * Total amount of the complete order.
-     */
+
+    // =========================================================
+    // ORDER AMOUNT AND DATES
+    // =========================================================
+
     @Column(name = "total_amount", nullable = false)
     private Double totalAmount;
 
@@ -86,9 +163,14 @@ public class Order {
     private LocalDateTime orderDate;
 
     // Time of the most recent payment-processing attempt.
-    // Null means no attempt has been recorded in this field yet.
+    // Null means no attempt has been recorded yet.
     @Column(name = "last_payment_attempt_at")
     private LocalDateTime lastPaymentAttemptAt;
+
+
+    // =========================================================
+    // ORDER AND PAYMENT STATUS
+    // =========================================================
 
     @Column(name = "order_status", nullable = false, length = 30)
     private String orderStatus;
@@ -97,11 +179,16 @@ public class Order {
     private String paymentStatus;
 
     /*
-     * Indicates whether stock has been successfully
-     * updated for all items in the order.
+     * Indicates whether inventory has been successfully
+     * committed for all items in the order.
      */
     @Column(name = "stock_updated", nullable = false)
     private Boolean stockUpdated = false;
+
+
+    // =========================================================
+    // ORDER ITEM RELATIONSHIP HELPERS
+    // =========================================================
 
     /*
      * Helper method to maintain both sides

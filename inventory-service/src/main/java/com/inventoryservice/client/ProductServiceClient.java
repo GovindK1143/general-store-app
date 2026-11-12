@@ -18,7 +18,10 @@ public interface ProductServiceClient {
     @GetMapping("/products/id/{productId}")
     ProductServiceResponse getProductById(
             @PathVariable("productId") Long productId,
-            @RequestHeader(HttpHeaders.AUTHORIZATION)
+            @RequestHeader(
+                    value = HttpHeaders.AUTHORIZATION,
+                    required = false
+            )
             String authorization
     );
 }

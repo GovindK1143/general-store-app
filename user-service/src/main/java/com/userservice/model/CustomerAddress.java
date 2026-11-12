@@ -14,6 +14,7 @@ import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import java.math.BigDecimal;
 
 @Entity
 @Table(
@@ -68,6 +69,20 @@ public class CustomerAddress {
 
     @Column(length = 150)
     private String landmark;
+
+    @Column(
+            name = "latitude",
+            precision = 10,
+            scale = 7
+    )
+    private BigDecimal latitude;
+
+    @Column(
+            name = "longitude",
+            precision = 10,
+            scale = 7
+    )
+    private BigDecimal longitude;
 
     @Column(name = "is_default", nullable = false)
     private boolean defaultAddress;

@@ -15,10 +15,19 @@ import org.springframework.web.bind.annotation.RequestHeader;
 )
 public interface StoreServiceClient {
 
+    // Existing ADMIN/JWT-based lookup.
     @GetMapping("/stores/{id}")
     StoreServiceResponse getStoreById(
             @PathVariable("id") Long id,
             @RequestHeader(HttpHeaders.AUTHORIZATION)
             String authorization
+    );
+
+    // Internal Inventory Service lookup.
+    @GetMapping("/internal/stores/{id}")
+    StoreServiceResponse getStoreByIdInternal(
+            @PathVariable("id") Long id,
+            @RequestHeader("X-QuickMart-Service-Key")
+            String serviceKey
     );
 }

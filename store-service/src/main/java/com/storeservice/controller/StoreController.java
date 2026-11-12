@@ -10,6 +10,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import com.storeservice.dto.OnlineStoreResponse;
 import com.storeservice.dto.StoreRequest;
 import com.storeservice.dto.StoreResponse;
 import com.storeservice.dto.StoreStatusRequest;
@@ -43,6 +44,21 @@ public class StoreController {
 
         return ResponseEntity.ok(
                 storeService.getAllStores()
+        );
+    }
+
+    // =========================================================
+    // ONLINE STORE DISCOVERY
+    // Accessible to authenticated CUSTOMER and ADMIN users.
+    // =========================================================
+
+    @GetMapping("/online-eligible")
+    @PreAuthorize("hasAnyRole('ADMIN', 'CUSTOMER')")
+    public ResponseEntity<List<OnlineStoreResponse>>
+    getOnlineEligibleStores() {
+
+        return ResponseEntity.ok(
+                storeService.getOnlineEligibleStores()
         );
     }
 

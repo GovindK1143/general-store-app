@@ -1,8 +1,12 @@
+
 package com.userservice.dto;
+
+import java.math.BigDecimal;
 
 import com.userservice.model.CustomerAddress;
 
 public record CustomerAddressResponse(
+
         Long id,
         String label,
         String recipientName,
@@ -13,7 +17,10 @@ public record CustomerAddressResponse(
         String state,
         String pincode,
         String landmark,
-        boolean defaultAddress
+        boolean defaultAddress,
+        BigDecimal latitude,
+        BigDecimal longitude
+
 ) {
 
     public static CustomerAddressResponse from(
@@ -30,7 +37,9 @@ public record CustomerAddressResponse(
                 address.getState(),
                 address.getPincode(),
                 address.getLandmark(),
-                address.isDefaultAddress()
+                address.isDefaultAddress(),
+                address.getLatitude(),
+                address.getLongitude()
         );
     }
 }

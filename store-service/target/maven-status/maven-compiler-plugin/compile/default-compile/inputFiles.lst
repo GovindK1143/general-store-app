@@ -1,9 +1,12 @@
 D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\client\AuthUserClient.java
 D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\config\SecurityConfig.java
+D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\controller\InternalStoreController.java
 D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\controller\StoreController.java
 D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\controller\StoreEmployeeController.java
 D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\controller\StoreOperatingHoursController.java
 D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\dto\AuthUserResponse.java
+D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\dto\InternalStoreResponse.java
+D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\dto\OnlineStoreResponse.java
 D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\dto\StoreEmployeeRequest.java
 D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\dto\StoreEmployeeResponse.java
 D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\dto\StoreEmployeeStatusRequest.java
@@ -27,6 +30,7 @@ D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\model\StoreSta
 D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\repository\StoreEmployeeRepository.java
 D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\repository\StoreOperatingHoursRepository.java
 D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\repository\StoreRepository.java
+D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\security\InternalServiceKeyFilter.java
 D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\security\JwtAuthFilter.java
 D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\security\JwtService.java
 D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\security\StoreUserPrincipal.java
