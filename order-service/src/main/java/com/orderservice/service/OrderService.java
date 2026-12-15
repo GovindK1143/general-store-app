@@ -1,38 +1,39 @@
 package com.orderservice.service;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
-
-import com.orderservice.dto.*;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.cache.annotation.CacheEvict;
-import org.springframework.cache.annotation.Cacheable;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
-import feign.FeignException;
-
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
-
-import com.orderservice.client.UserServiceClient;
-import com.orderservice.dto.CustomerAddressResponse;
-
+import com.fasterxml.jackson.databind.JsonNode;
+import com.orderservice.client.InventoryServiceClient;
 import com.orderservice.client.PaymentServiceClient;
 import com.orderservice.client.ProductServiceClient;
+import com.orderservice.client.UserServiceClient;
+import com.orderservice.dto.*;
 import com.orderservice.exception.InvalidOrderException;
 import com.orderservice.exception.OrderNotFoundException;
 import com.orderservice.model.Order;
 import com.orderservice.model.OrderItem;
 import com.orderservice.repository.OrderRepository;
-import com.orderservice.dto.OrderItemResponse;
-import com.orderservice.dto.OrderResponse;
+
+import feign.FeignException;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -75,6 +76,15 @@ public class OrderService {
 
     @Autowired
     private UserServiceClient userServiceClient;
+
+    @Autowired
+    private InventoryServiceClient inventoryServiceClient;
+
+    @Autowired
+    private OnlineStoreSelectionService onlineStoreSelectionService;
+
+    @Value("${quickmart.security.internal.inventory-service-key}")
+    private String inventoryServiceKey;
 
 
     // =========================================================
@@ -334,6 +344,9 @@ public class OrderService {
         order.setDeliveryState(selectedAddress.state());
         order.setDeliveryPincode(selectedAddress.pincode());
         order.setDeliveryLandmark(selectedAddress.landmark());
+        // Preserve the customer's actual delivery coordinates.
+        order.setDeliveryLatitude(selectedAddress.latitude());
+        order.setDeliveryLongitude(selectedAddress.longitude());
         order.setOrderDate(LocalDateTime.now());
         order.setOrderStatus(ORDER_PENDING);
         order.setPaymentStatus(PAYMENT_PENDING);
@@ -386,23 +399,6 @@ public class OrderService {
                 );
             }
 
-            if (product.getStock() == null) {
-                throw new InvalidOrderException(
-                        "Product stock information is not available: "
-                                + product.getName()
-                );
-            }
-
-            if (product.getStock() < itemRequest.getQuantity()) {
-                throw new InvalidOrderException(
-                        "Insufficient stock for product: "
-                                + product.getName()
-                                + ". Available stock: "
-                                + product.getStock()
-                );
-            }
-
-
             // Calculate subtotal.
             double subtotal =
                     product.getSellingPrice()
@@ -435,7 +431,7 @@ public class OrderService {
         // SAVE ORDER AND ORDER ITEMS
         // ---------------------------------------------------------
 
-        Order savedOrder = orderRepository.save(order);
+        Order savedOrder = orderRepository.saveAndFlush(order);
 
         log.info(
                 "Order created successfully. " +
@@ -445,7 +441,6 @@ public class OrderService {
                 totalAmount
         );
 
-
         // ---------------------------------------------------------
         // PROCESS PAYMENT
         // ---------------------------------------------------------
@@ -453,9 +448,331 @@ public class OrderService {
         return processPaymentAndUpdateOrder(savedOrder);
     }
 
+
     // =========================================================
-// RETRY PAYMENT FOR AN EXISTING ORDER
-// =========================================================
+    // CREATE INVENTORY RESERVATION AT THE NEAREST ELIGIBLE STORE
+    // =========================================================
+
+    private void createInventoryReservation(Order order) {
+
+        List<OnlineStoreSelectionService.StoreCandidate> candidates;
+
+        try {
+
+            candidates = onlineStoreSelectionService.findEligibleStores(
+                    order.getDeliveryLatitude(),
+                    order.getDeliveryLongitude()
+            );
+
+        } catch (IllegalArgumentException exception) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    exception.getMessage(),
+                    exception
+            );
+        }
+
+        if (candidates.isEmpty()) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "No eligible nearby store can deliver to this address."
+            );
+        }
+
+        String idempotencyKey = order.getIdempotencyKey();
+
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            idempotencyKey = "ONLINE-ORDER-" + order.getId();
+            order.setIdempotencyKey(idempotencyKey);
+        }
+
+        List<InventoryReservationItemRequest> reservationItems =
+                order.getItems()
+                        .stream()
+                        .map(item -> new InventoryReservationItemRequest(
+                                item.getProductId(),
+                                BigDecimal.valueOf(item.getQuantity())
+                        ))
+                        .toList();
+
+        for (OnlineStoreSelectionService.StoreCandidate candidate : candidates) {
+
+            OnlineStoreResponse store = candidate.store();
+
+            InventoryReservationRequest reservationRequest =
+                    new InventoryReservationRequest(
+                            "ONLINE_ORDER",
+                            order.getId(),
+                            store.id(),
+                            idempotencyKey,
+                            reservationItems
+                    );
+
+            try {
+
+                JsonNode response =
+                        inventoryServiceClient.createOnlineOrderReservation(
+                                reservationRequest,
+                                inventoryServiceKey
+                        );
+
+                if (response == null
+                        || response.path("id").asLong(0) <= 0) {
+
+                    throw new ResponseStatusException(
+                            HttpStatus.BAD_GATEWAY,
+                            "Inventory Service returned an invalid reservation response."
+                    );
+                }
+
+                String reservationStatus =
+                        response.path("status").asText("");
+
+                if (!"RESERVED".equalsIgnoreCase(reservationStatus)) {
+                    throw new ResponseStatusException(
+                            HttpStatus.CONFLICT,
+                            "Inventory reservation was not successful. Status: "
+                                    + reservationStatus
+                    );
+                }
+
+                // Save the successful reservation and fulfillment store.
+                order.setFulfillmentStoreId(store.id());
+                order.setStoreCodeSnapshot(store.storeCode());
+                order.setStoreNameSnapshot(store.storeName());
+                order.setStoreAddressSnapshot(
+                        buildStoreAddressSnapshot(store)
+                );
+                order.setStoreDistanceKm(candidate.distanceKm());
+
+                order.setReservationId(
+                        response.path("id").asLong()
+                );
+                order.setReservationStatus(reservationStatus);
+                order.setIdempotencyKey(idempotencyKey);
+
+                orderRepository.save(order);
+
+                log.info(
+                        "Inventory reserved successfully. orderId={}, " +
+                                "reservationId={}, storeId={}, distanceKm={}",
+                        order.getId(),
+                        order.getReservationId(),
+                        store.id(),
+                        candidate.distanceKm()
+                );
+
+                return;
+
+            } catch (FeignException exception) {
+
+                if (isStoreInventoryUnavailable(exception)) {
+
+                    log.warn(
+                            "Store cannot fulfil the complete order. " +
+                                    "Trying the next eligible store. " +
+                                    "orderId={}, storeId={}, status={}",
+                            order.getId(),
+                            store.id(),
+                            exception.status()
+                    );
+
+                    continue;
+                }
+
+                log.error(
+                        "Inventory Service request failed. orderId={}, " +
+                                "storeId={}, status={}",
+                        order.getId(),
+                        store.id(),
+                        exception.status()
+                );
+
+                throw mapInventoryServiceException(exception);
+            }
+        }
+
+        throw new ResponseStatusException(
+                HttpStatus.CONFLICT,
+                "Sorry, no single nearby store currently has all requested "
+                        + "products and quantities available."
+        );
+    }
+
+
+    // =========================================================
+    // CHECK WHETHER THE STORE FAILED ONLY DUE TO STOCK
+    // =========================================================
+
+    private boolean isStoreInventoryUnavailable(FeignException exception) {
+
+        if (exception == null) {
+            return false;
+        }
+
+        String responseBody =
+                exception.contentUTF8().toLowerCase(Locale.ROOT);
+
+        return responseBody.contains("insufficient stock")
+                || responseBody.contains("inventory record not found for store");
+    }
+
+
+    // =========================================================
+    // MAP INVENTORY SERVICE ERRORS
+    // =========================================================
+
+    private ResponseStatusException mapInventoryServiceException(
+            FeignException exception) {
+
+        int status = exception.status();
+
+        if (status == 401) {
+            return new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED,
+                    "Inventory Service rejected the internal service credentials.",
+                    exception
+            );
+        }
+
+        if (status == 403) {
+            return new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Order Service is not authorized to access Inventory Service.",
+                    exception
+            );
+        }
+
+        if (status == 409) {
+            return new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Inventory reservation conflict. Please try again.",
+                    exception
+            );
+        }
+
+        if (status == 404) {
+            return new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "The inventory reservation or required resource was not found.",
+                    exception
+            );
+        }
+
+        return new ResponseStatusException(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "Inventory Service is currently unavailable. Please try again.",
+                exception
+        );
+    }
+
+
+    // =========================================================
+    // BUILD STORE ADDRESS SNAPSHOT
+    // =========================================================
+
+    private String buildStoreAddressSnapshot(OnlineStoreResponse store) {
+
+        return Stream.of(
+                        store.addressLine1(),
+                        store.addressLine2(),
+                        store.city(),
+                        store.state(),
+                        store.pincode()
+                )
+                .filter(value -> value != null && !value.isBlank())
+                .collect(Collectors.joining(", "));
+    }
+
+
+    // =========================================================
+    // ENSURE INVENTORY IS RESERVED BEFORE PAYMENT
+    // =========================================================
+
+    private void ensureInventoryReservationReady(Order order) {
+
+        if (order.getReservationId() == null) {
+
+            // New order or a legacy pending order without a reservation.
+            createInventoryReservation(order);
+            return;
+        }
+
+        String currentStatus = order.getReservationStatus();
+
+        if ("COMMITTED".equalsIgnoreCase(currentStatus)) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Inventory is already committed for this order. "
+                            + "Payment must not be retried."
+            );
+        }
+
+        if ("RELEASED".equalsIgnoreCase(currentStatus)) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Inventory reservation was released. "
+                            + "This order cannot be paid again."
+            );
+        }
+
+        try {
+
+            JsonNode response =
+                    inventoryServiceClient.renewOnlineOrderReservation(
+                            order.getReservationId(),
+                            inventoryServiceKey
+                    );
+
+            if (response == null
+                    || response.path("id").asLong(0)
+                    != order.getReservationId()) {
+
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_GATEWAY,
+                        "Inventory Service returned an invalid renewal response."
+                );
+            }
+
+            String renewedStatus =
+                    response.path("status").asText("");
+
+            if (!"RESERVED".equalsIgnoreCase(renewedStatus)) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "Inventory reservation is not ready for payment. "
+                                + "Current status: " + renewedStatus
+                );
+            }
+
+            order.setReservationStatus(renewedStatus);
+            orderRepository.save(order);
+
+            log.info(
+                    "Inventory reservation renewed before payment. " +
+                            "orderId={}, reservationId={}",
+                    order.getId(),
+                    order.getReservationId()
+            );
+
+        } catch (FeignException exception) {
+
+            log.error(
+                    "Unable to renew inventory reservation. orderId={}, " +
+                            "reservationId={}, status={}",
+                    order.getId(),
+                    order.getReservationId(),
+                    exception.status()
+            );
+
+            throw mapInventoryServiceException(exception);
+        }
+    }
+
+    // =========================================================
+    // RETRY PAYMENT FOR AN EXISTING ORDER
+    // =========================================================
 
     @CacheEvict(
             value = "userOrders",
@@ -688,6 +1005,9 @@ public class OrderService {
 
     private OrderResponse processPaymentAndUpdateOrder(
             Order savedOrder) {
+
+        // Inventory must be reserved or renewed before payment processing.
+        ensureInventoryReservationReady(savedOrder);
 
         // Record when this payment attempt begins.
         savedOrder.setLastPaymentAttemptAt(LocalDateTime.now());
