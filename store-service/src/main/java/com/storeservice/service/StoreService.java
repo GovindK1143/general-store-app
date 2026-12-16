@@ -243,7 +243,8 @@ public class StoreService {
                 store.getMaxDeliveryRadiusKm(),
                 store.getOnlineFulfillmentEnabled(),
                 store.getStatus(),
-                store.getTimezone()
+                store.getTimezone(),
+                store.getGstin()
         );
     }
 

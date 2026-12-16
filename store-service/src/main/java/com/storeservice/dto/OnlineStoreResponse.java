@@ -33,7 +33,9 @@ public record OnlineStoreResponse(
 
         StoreStatus status,
 
-        String timezone
+        String timezone,
+
+        String gstin
 
 ) {
 }

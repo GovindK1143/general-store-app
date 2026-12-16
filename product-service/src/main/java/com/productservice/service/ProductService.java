@@ -5,7 +5,9 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.math.BigDecimal;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
@@ -63,7 +65,6 @@ public class ProductService {
             product.setActive(true);
         }
 
-        // Homepage configuration defaults.
         if (product.getFeatured() == null) {
             product.setFeatured(false);
         }
@@ -72,7 +73,15 @@ public class ProductService {
             product.setFeaturedOrder(0);
         }
 
+        if (product.getSellingPriceIncludesGst() == null) {
+            product.setSellingPriceIncludesGst(true);
+        }
+
+        normalizeProductIdentifiers(product);
+
+        validateNewProduct(product);
         validateProduct(product);
+        validateUniqueIdentifiers(product);
 
         return productRepository.save(product);
     }
@@ -103,6 +112,8 @@ public class ProductService {
         }
 
         Set<String> productKeys = new HashSet<>();
+        Set<String> skuKeys = new HashSet<>();
+        Set<String> barcodeKeys = new HashSet<>();
 
         // Validate the complete batch before calling saveAll().
         for (int index = 0; index < products.size(); index++) {
@@ -135,6 +146,18 @@ public class ProductService {
                 product.setFeaturedOrder(0);
             }
 
+            normalizeProductIdentifiers(product);
+
+            try {
+                validateNewProduct(product);
+                validateUniqueIdentifiers(product);
+            } catch (IllegalArgumentException exception) {
+                throw new IllegalArgumentException(
+                        "CSV row " + csvRow + ": " + exception.getMessage(),
+                        exception
+                );
+            }
+
             Set<ConstraintViolation<Product>> violations =
                     validator.validate(product);
 
@@ -151,6 +174,20 @@ public class ProductService {
                 throw new IllegalArgumentException(
                         "CSV row " + csvRow + ": " + exception.getMessage(),
                         exception
+                );
+            }
+
+            if (!skuKeys.add(product.getSku())) {
+                throw new IllegalArgumentException(
+                        "CSV row " + csvRow + ": duplicate SKU in this upload"
+                );
+            }
+
+            if (product.getBarcode() != null
+                    && !barcodeKeys.add(product.getBarcode())) {
+
+                throw new IllegalArgumentException(
+                        "CSV row " + csvRow + ": duplicate barcode in this upload"
                 );
             }
 
@@ -323,6 +360,39 @@ public class ProductService {
             existingProduct.setFeaturedOrder(updatedProduct.getFeaturedOrder());
         }
 
+        if (updatedProduct.getSku() != null) {
+            existingProduct.setSku(updatedProduct.getSku());
+        }
+
+        if (updatedProduct.getBarcode() != null) {
+            existingProduct.setBarcode(updatedProduct.getBarcode());
+        }
+
+        if (updatedProduct.getHsnCode() != null) {
+            existingProduct.setHsnCode(updatedProduct.getHsnCode());
+        }
+
+        if (updatedProduct.getTaxCategoryCode() != null) {
+            existingProduct.setTaxCategoryCode(
+                    updatedProduct.getTaxCategoryCode()
+            );
+        }
+
+        if (updatedProduct.getGstRate() != null) {
+            existingProduct.setGstRate(updatedProduct.getGstRate());
+        }
+
+        if (updatedProduct.getSellingPriceIncludesGst() != null) {
+            existingProduct.setSellingPriceIncludesGst(
+                    updatedProduct.getSellingPriceIncludesGst()
+            );
+        }
+
+        normalizeProductIdentifiers(existingProduct);
+
+        validateGstRate(existingProduct.getGstRate());
+        validateUniqueIdentifiers(existingProduct);
+
         validateProduct(existingProduct);
 
         return productRepository.save(existingProduct);
@@ -391,6 +461,105 @@ public class ProductService {
         productRepository.save(product);
     }
 
+
+    private void normalizeProductIdentifiers(Product product) {
+
+        if (product.getSku() != null) {
+            String sku = product.getSku().trim().toUpperCase(Locale.ROOT);
+
+            product.setSku(sku.isEmpty() ? null : sku);
+        }
+
+        if (product.getBarcode() != null) {
+            String barcode = product.getBarcode().trim();
+
+            product.setBarcode(barcode.isEmpty() ? null : barcode);
+        }
+
+        if (product.getHsnCode() != null) {
+            String hsn = product.getHsnCode().trim();
+
+            product.setHsnCode(hsn.isEmpty() ? null : hsn);
+        }
+
+        if (product.getTaxCategoryCode() != null) {
+            String taxCategory = product.getTaxCategoryCode().trim();
+
+            product.setTaxCategoryCode(
+                    taxCategory.isEmpty() ? null : taxCategory
+            );
+        }
+    }
+
+    private void validateNewProduct(Product product) {
+
+        if (product.getSku() == null || product.getSku().isBlank()) {
+            throw new IllegalArgumentException(
+                    "SKU is mandatory for new products"
+            );
+        }
+
+        if (product.getGstRate() == null) {
+            throw new IllegalArgumentException(
+                    "GST rate is mandatory for new products"
+            );
+        }
+
+        validateGstRate(product.getGstRate());
+    }
+
+    private void validateGstRate(BigDecimal gstRate) {
+
+        if (gstRate == null) {
+            return;
+        }
+
+        if (gstRate.compareTo(BigDecimal.ZERO) < 0
+                || gstRate.compareTo(new BigDecimal("100.00")) > 0) {
+
+            throw new IllegalArgumentException(
+                    "GST rate must be between 0 and 100"
+            );
+        }
+    }
+
+    private void validateUniqueIdentifiers(Product product) {
+
+        String sku = product.getSku();
+        String barcode = product.getBarcode();
+        Long productId = product.getId();
+
+        if (sku != null && !sku.isBlank()) {
+
+            boolean skuExists = productId == null
+                    ? productRepository.existsBySkuIgnoreCase(sku)
+                    : productRepository.existsBySkuIgnoreCaseAndIdNot(
+                    sku, productId
+            );
+
+            if (skuExists) {
+                throw new IllegalArgumentException(
+                        "SKU already exists: " + sku
+                );
+            }
+        }
+
+        if (barcode != null && !barcode.isBlank()) {
+
+            boolean barcodeExists = productId == null
+                    ? productRepository.existsByBarcodeIgnoreCase(barcode)
+                    : productRepository.existsByBarcodeIgnoreCaseAndIdNot(
+                    barcode, productId
+            );
+
+            if (barcodeExists) {
+                throw new IllegalArgumentException(
+                        "Barcode already exists: " + barcode
+                );
+            }
+        }
+    }
+
     // =========================================================
     // PRODUCT VALIDATION
     // =========================================================
@@ -444,6 +613,14 @@ public class ProductService {
                     "Featured order cannot be negative"
             );
         }
+
+        if (!Boolean.TRUE.equals(product.getSellingPriceIncludesGst())) {
+            throw new IllegalArgumentException(
+                    "QuickMart product selling prices must include GST"
+            );
+        }
+
+        validateGstRate(product.getGstRate());
     }
 
     // =========================================================

@@ -1,19 +1,20 @@
-
 package com.orderservice.dto;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.stream.Collectors;
 
 import com.orderservice.model.Order;
 
 import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
+@Builder
 public class OrderResponse {
 
     private Long orderId;
@@ -36,32 +37,51 @@ public class OrderResponse {
     private String deliveryPincode;
     private String deliveryLandmark;
 
+    // Seller and GST summary snapshots.
+    private String storeNameSnapshot;
+    private String storeStateSnapshot;
+    private String storeGstinSnapshot;
+    private BigDecimal totalTaxableAmount;
+    private BigDecimal totalTaxAmount;
+    private BigDecimal cgstAmount;
+    private BigDecimal sgstAmount;
+    private BigDecimal igstAmount;
+
     public static OrderResponse fromOrder(Order order) {
-
-        List<OrderItemResponse> itemResponses =
-                order.getItems()
-                        .stream()
+        List<OrderItemResponse> itemResponses = order.getItems() == null
+                ? List.of()
+                : order.getItems().stream()
                         .map(OrderItemResponse::fromOrderItem)
-                        .collect(Collectors.toList());
+                        .toList();
 
-        return new OrderResponse(
-                order.getId(),
-                order.getUserId(),
-                itemResponses,
-                order.getTotalAmount(),
-                order.getOrderDate(),
-                order.getOrderStatus(),
-                order.getPaymentStatus(),
-                order.getDeliveryAddressId(),
-                order.getDeliveryAddressLabel(),
-                order.getDeliveryRecipientName(),
-                order.getDeliveryMobile(),
-                order.getDeliveryHouseFlat(),
-                order.getDeliveryStreetArea(),
-                order.getDeliveryCity(),
-                order.getDeliveryState(),
-                order.getDeliveryPincode(),
-                order.getDeliveryLandmark()
-        );
+        OrderTaxTotals totals = OrderTaxTotals.fromItems(order.getItems());
+
+        return OrderResponse.builder()
+                .orderId(order.getId())
+                .userId(order.getUserId())
+                .items(itemResponses)
+                .totalAmount(order.getTotalAmount())
+                .orderDate(order.getOrderDate())
+                .orderStatus(order.getOrderStatus())
+                .paymentStatus(order.getPaymentStatus())
+                .deliveryAddressId(order.getDeliveryAddressId())
+                .deliveryAddressLabel(order.getDeliveryAddressLabel())
+                .deliveryRecipientName(order.getDeliveryRecipientName())
+                .deliveryMobile(order.getDeliveryMobile())
+                .deliveryHouseFlat(order.getDeliveryHouseFlat())
+                .deliveryStreetArea(order.getDeliveryStreetArea())
+                .deliveryCity(order.getDeliveryCity())
+                .deliveryState(order.getDeliveryState())
+                .deliveryPincode(order.getDeliveryPincode())
+                .deliveryLandmark(order.getDeliveryLandmark())
+                .storeNameSnapshot(order.getStoreNameSnapshot())
+                .storeStateSnapshot(order.getStoreStateSnapshot())
+                .storeGstinSnapshot(order.getStoreGstinSnapshot())
+                .totalTaxableAmount(totals.taxableAmount())
+                .totalTaxAmount(totals.taxAmount())
+                .cgstAmount(totals.cgstAmount())
+                .sgstAmount(totals.sgstAmount())
+                .igstAmount(totals.igstAmount())
+                .build();
     }
 }

@@ -1,11 +1,14 @@
 package com.productservice.model;
 
+import java.math.BigDecimal;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
@@ -66,7 +69,48 @@ public class Product {
     @Column(nullable = false)
     private Boolean active = true;
 
-    // QuickMart homepage configuration
+    // =========================================================
+    // PRODUCT IDENTIFICATION
+    // =========================================================
+
+    // Mandatory for newly created products.
+    // Existing products may temporarily have NULL SKU.
+    @Size(max = 60, message = "SKU cannot exceed 60 characters")
+    @Column(name = "sku", length = 60, unique = true)
+    private String sku;
+
+    // Optional manufacturer barcode.
+    // Must be unique when provided.
+    @Size(max = 100, message = "Barcode cannot exceed 100 characters")
+    @Column(name = "barcode", length = 100, unique = true)
+    private String barcode;
+
+    // =========================================================
+    // GST AND TAX CONFIGURATION
+    // =========================================================
+
+    @Size(max = 30, message = "HSN code cannot exceed 30 characters")
+    @Column(name = "hsn_code", length = 30)
+    private String hsnCode;
+
+    @Size(max = 40, message = "Tax category code cannot exceed 40 characters")
+    @Column(name = "tax_category_code", length = 40)
+    private String taxCategoryCode;
+
+    @PositiveOrZero(message = "GST rate cannot be negative")
+    @Column(name = "gst_rate", precision = 5, scale = 2)
+    private BigDecimal gstRate;
+
+    // QuickMart uses GST-inclusive selling prices by default.
+    @Column(
+            name = "selling_price_includes_gst",
+            nullable = false
+    )
+    private Boolean sellingPriceIncludesGst = true;
+
+    // =========================================================
+    // HOMEPAGE CONFIGURATION
+    // =========================================================
 
     @Column(name = "featured", nullable = false)
     private Boolean featured = false;

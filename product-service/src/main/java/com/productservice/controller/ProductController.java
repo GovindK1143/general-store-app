@@ -1,14 +1,19 @@
+
 package com.productservice.controller;
 
 import java.util.List;
 import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.http.HttpStatus;
 
+import com.productservice.dto.ProductCreateRequest;
+import com.productservice.dto.ProductResponse;
+import com.productservice.dto.ProductUpdateRequest;
 import com.productservice.dto.StockUpdateBatchRequest;
+import com.productservice.mapper.ProductMapper;
 import com.productservice.model.Product;
 import com.productservice.service.ProductService;
 
@@ -21,16 +26,23 @@ public class ProductController {
     @Autowired
     private ProductService productService;
 
+    @Autowired
+    private ProductMapper productMapper;
+
     // =========================================================
     // ADD PRODUCT
     // =========================================================
 
     @PostMapping("/add")
-    public ResponseEntity<Product> addProduct(
-            @Valid @RequestBody Product product) {
+    public ResponseEntity<ProductResponse> addProduct(
+            @Valid @RequestBody ProductCreateRequest request) {
+
+        Product product = productMapper.toEntity(request);
+
+        Product savedProduct = productService.addProduct(product);
 
         return ResponseEntity.ok(
-                productService.addProduct(product)
+                productMapper.toResponse(savedProduct)
         );
     }
 
@@ -39,11 +51,18 @@ public class ProductController {
     // =========================================================
 
     @PostMapping("/add/bulk")
-    public ResponseEntity<List<Product>> addProductsBulk(
-            @RequestBody List<Product> products) {
+    public ResponseEntity<List<ProductResponse>> addProductsBulk(
+            @RequestBody List<@Valid ProductCreateRequest> requests) {
 
-        List<Product> savedProducts =
-                productService.addProductsBulk(products);
+        List<Product> products = requests.stream()
+                .map(productMapper::toEntity)
+                .toList();
+
+        List<ProductResponse> savedProducts =
+                productService.addProductsBulk(products)
+                        .stream()
+                        .map(productMapper::toResponse)
+                        .toList();
 
         return ResponseEntity
                 .status(HttpStatus.CREATED)
@@ -55,11 +74,13 @@ public class ProductController {
     // =========================================================
 
     @GetMapping("/id/{productId}")
-    public ResponseEntity<Product> getProductById(
+    public ResponseEntity<ProductResponse> getProductById(
             @PathVariable Long productId) {
 
         return ResponseEntity.ok(
-                productService.getProductById(productId)
+                productMapper.toResponse(
+                        productService.getProductById(productId)
+                )
         );
     }
 
@@ -68,23 +89,32 @@ public class ProductController {
     // =========================================================
 
     @GetMapping("/all")
-    public ResponseEntity<List<Product>> getAllProducts() {
+    public ResponseEntity<List<ProductResponse>> getAllProducts() {
 
-        return ResponseEntity.ok(
+        List<ProductResponse> products =
                 productService.getAllProducts()
-        );
+                        .stream()
+                        .map(productMapper::toResponse)
+                        .toList();
+
+        return ResponseEntity.ok(products);
     }
 
-    // ADMIN ONLY: GET ALL PRODUCTS INCLUDING INACTIVE
+    // ADMIN: GET ALL PRODUCTS INCLUDING INACTIVE
     @GetMapping("/admin/all")
-    public ResponseEntity<List<Product>> getAllProductsForAdmin() {
-        return ResponseEntity.ok(
+    public ResponseEntity<List<ProductResponse>> getAllProductsForAdmin() {
+
+        List<ProductResponse> products =
                 productService.getAllProductsForAdmin()
-        );
+                        .stream()
+                        .map(productMapper::toResponse)
+                        .toList();
+
+        return ResponseEntity.ok(products);
     }
 
     // =========================================================
-    // GET ALL ACTIVE PRODUCT CATEGORIES
+    // GET ACTIVE CATEGORIES
     // =========================================================
 
     @GetMapping("/categories")
@@ -96,15 +126,19 @@ public class ProductController {
     }
 
     // =========================================================
-    // GET FEATURED PRODUCTS FOR QUICKMART HOMEPAGE
+    // GET FEATURED PRODUCTS
     // =========================================================
 
     @GetMapping("/featured")
-    public ResponseEntity<List<Product>> getFeaturedProducts() {
+    public ResponseEntity<List<ProductResponse>> getFeaturedProducts() {
 
-        return ResponseEntity.ok(
+        List<ProductResponse> products =
                 productService.getFeaturedProducts()
-        );
+                        .stream()
+                        .map(productMapper::toResponse)
+                        .toList();
+
+        return ResponseEntity.ok(products);
     }
 
     // =========================================================
@@ -112,12 +146,16 @@ public class ProductController {
     // =========================================================
 
     @GetMapping("/category/{category}")
-    public ResponseEntity<List<Product>> getProductsByCategory(
+    public ResponseEntity<List<ProductResponse>> getProductsByCategory(
             @PathVariable String category) {
 
-        return ResponseEntity.ok(
+        List<ProductResponse> products =
                 productService.getProductsByCategory(category)
-        );
+                        .stream()
+                        .map(productMapper::toResponse)
+                        .toList();
+
+        return ResponseEntity.ok(products);
     }
 
     // =========================================================
@@ -125,16 +163,20 @@ public class ProductController {
     // =========================================================
 
     @GetMapping("/search")
-    public ResponseEntity<List<Product>> searchProducts(
+    public ResponseEntity<List<ProductResponse>> searchProducts(
             @RequestParam String keyword) {
 
-        return ResponseEntity.ok(
+        List<ProductResponse> products =
                 productService.searchProducts(keyword)
-        );
+                        .stream()
+                        .map(productMapper::toResponse)
+                        .toList();
+
+        return ResponseEntity.ok(products);
     }
 
     // =========================================================
-    // UPDATE STOCK
+    // UPDATE STOCK - LEGACY COMPATIBILITY
     // =========================================================
 
     @PostMapping("/update-stock")
@@ -174,12 +216,18 @@ public class ProductController {
     // =========================================================
 
     @PutMapping("/{productId}")
-    public ResponseEntity<Product> updateProduct(
+    public ResponseEntity<ProductResponse> updateProduct(
             @PathVariable Long productId,
-            @Valid @RequestBody Product product) {
+            @Valid @RequestBody ProductUpdateRequest request) {
+
+        Product updatedProduct =
+                productService.updateProduct(
+                        productId,
+                        productMapper.toUpdateEntity(request)
+                );
 
         return ResponseEntity.ok(
-                productService.updateProduct(productId, product)
+                productMapper.toResponse(updatedProduct)
         );
     }
 
@@ -188,15 +236,15 @@ public class ProductController {
     // =========================================================
 
     @PatchMapping("/{productId}/status")
-    public ResponseEntity<Product> updateProductStatus(
+    public ResponseEntity<ProductResponse> updateProductStatus(
             @PathVariable Long productId,
             @RequestParam Boolean active) {
 
+        Product updatedProduct =
+                productService.updateProductStatus(productId, active);
+
         return ResponseEntity.ok(
-                productService.updateProductStatus(
-                        productId,
-                        active
-                )
+                productMapper.toResponse(updatedProduct)
         );
     }
 }

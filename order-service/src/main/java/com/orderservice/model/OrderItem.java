@@ -1,5 +1,7 @@
 package com.orderservice.model;
 
+import java.math.BigDecimal;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -46,4 +48,38 @@ public class OrderItem {
 
     @Column(nullable = false)
     private Double subtotal;
+
+    // Immutable product/tax snapshots captured when the order is placed.
+    @Column(name = "sku_snapshot", length = 60)
+    private String skuSnapshot;
+
+    @Column(name = "unit_snapshot", length = 50)
+    private String unitSnapshot;
+
+    @Column(name = "mrp_snapshot", precision = 12, scale = 2)
+    private BigDecimal mrpSnapshot;
+
+    @Column(name = "hsn_code_snapshot", length = 30)
+    private String hsnCodeSnapshot;
+
+    @Column(name = "gst_rate_snapshot", precision = 5, scale = 2)
+    private BigDecimal gstRateSnapshot;
+
+    @Column(name = "discount_amount_inclusive", nullable = false, precision = 12, scale = 2)
+    private BigDecimal discountAmountInclusive = BigDecimal.ZERO;
+
+    @Column(name = "taxable_amount", precision = 12, scale = 2)
+    private BigDecimal taxableAmount;
+
+    @Column(name = "tax_amount", precision = 12, scale = 2)
+    private BigDecimal taxAmount;
+
+    @Column(name = "cgst_amount", precision = 12, scale = 2)
+    private BigDecimal cgstAmount;
+
+    @Column(name = "sgst_amount", precision = 12, scale = 2)
+    private BigDecimal sgstAmount;
+
+    @Column(name = "igst_amount", precision = 12, scale = 2)
+    private BigDecimal igstAmount;
 }

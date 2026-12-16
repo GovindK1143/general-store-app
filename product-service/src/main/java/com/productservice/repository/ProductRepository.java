@@ -1,3 +1,4 @@
+
 package com.productservice.repository;
 
 import java.util.List;
@@ -19,9 +20,19 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
 	List<Product> findByNameContainingIgnoreCaseAndActiveTrue(String name);
 
-	// =========================================================
-	// GET DISTINCT CATEGORIES CONTAINING ACTIVE PRODUCTS
-	// =========================================================
+	// SKU uniqueness checks
+
+	boolean existsBySkuIgnoreCase(String sku);
+
+	boolean existsBySkuIgnoreCaseAndIdNot(String sku, Long id);
+
+	// Barcode uniqueness checks
+
+	boolean existsByBarcodeIgnoreCase(String barcode);
+
+	boolean existsByBarcodeIgnoreCaseAndIdNot(String barcode, Long id);
+
+	// GET DISTINCT ACTIVE CATEGORIES
 
 	@Query("""
             SELECT DISTINCT p.category
@@ -33,9 +44,7 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
             """)
 	List<String> findDistinctActiveCategories();
 
-	// =========================================================
-	// GET FEATURED PRODUCTS FOR QUICKMART HOMEPAGE
-	// =========================================================
+	// FEATURED PRODUCTS
 
 	List<Product> findByActiveTrueAndFeaturedTrueOrderByFeaturedOrderAscNameAsc();
 }

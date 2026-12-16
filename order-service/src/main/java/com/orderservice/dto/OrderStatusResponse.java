@@ -1,5 +1,6 @@
 package com.orderservice.dto;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -31,4 +32,10 @@ public class OrderStatusResponse {
     private String transactionId;
 
     private LocalDateTime paymentDate;
+
+    private BigDecimal totalTaxableAmount;
+    private BigDecimal totalTaxAmount;
+    private BigDecimal cgstAmount;
+    private BigDecimal sgstAmount;
+    private BigDecimal igstAmount;
 }

@@ -108,6 +108,13 @@ public class Order {
     @Column(name = "store_address_snapshot", length = 500)
     private String storeAddressSnapshot;
 
+    // Seller tax identity and state captured from the selected store.
+    @Column(name = "store_state_snapshot", length = 100)
+    private String storeStateSnapshot;
+
+    @Column(name = "store_gstin_snapshot", length = 20)
+    private String storeGstinSnapshot;
+
     // Distance between customer delivery location and selected store.
     @Column(
             name = "store_distance_km",

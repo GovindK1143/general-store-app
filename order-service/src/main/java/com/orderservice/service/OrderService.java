@@ -17,6 +17,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.orderservice.client.InventoryServiceClient;
 import com.orderservice.client.PaymentServiceClient;
 import com.orderservice.client.ProductServiceClient;
+import com.orderservice.client.StoreServiceClient;
 import com.orderservice.client.UserServiceClient;
 import com.orderservice.dto.*;
 import com.orderservice.exception.InvalidOrderException;
@@ -75,6 +76,9 @@ public class OrderService {
     private ProductServiceClient productServiceClient;
 
     @Autowired
+    private StoreServiceClient storeServiceClient;
+
+    @Autowired
     private UserServiceClient userServiceClient;
 
     @Autowired
@@ -82,6 +86,12 @@ public class OrderService {
 
     @Autowired
     private OnlineStoreSelectionService onlineStoreSelectionService;
+
+    @Autowired
+    private GstCalculationService gstCalculationService;
+
+    @Autowired
+    private GstPlaceOfSupplyResolver gstPlaceOfSupplyResolver;
 
     @Value("${quickmart.security.internal.inventory-service-key}")
     private String inventoryServiceKey;
@@ -353,7 +363,7 @@ public class OrderService {
         order.setStockUpdated(false);
         order.setItems(new ArrayList<>());
 
-        double totalAmount = 0.0;
+        BigDecimal totalAmount = BigDecimal.ZERO.setScale(2);
 
 
         // ---------------------------------------------------------
@@ -392,31 +402,59 @@ public class OrderService {
                 );
             }
 
-            if (product.getSellingPrice() == null) {
+            if (product.getSellingPrice() == null
+                    || product.getSellingPrice() < 0) {
                 throw new InvalidOrderException(
-                        "Product selling price is not available: "
+                        "Product selling price is not available or invalid: "
                                 + product.getName()
                 );
             }
 
-            // Calculate subtotal.
-            double subtotal =
-                    product.getSellingPrice()
-                            * itemRequest.getQuantity();
+            if (!Boolean.TRUE.equals(product.getSellingPriceIncludesGst())) {
+                throw new InvalidOrderException(
+                        "Product price must be GST-inclusive: "
+                                + product.getName()
+                );
+            }
 
+            if (product.getGstRate() == null
+                    || product.getGstRate().signum() < 0
+                    || product.getGstRate().compareTo(new BigDecimal("100")) > 0) {
+                throw new InvalidOrderException(
+                        "GST rate is not configured correctly for product: "
+                                + product.getName()
+                                + ". Ask the administrator to configure its verified GST rate."
+                );
+            }
 
-            // Create order item.
+            BigDecimal unitPriceInclusive =
+                    BigDecimal.valueOf(product.getSellingPrice())
+                            .setScale(2, java.math.RoundingMode.HALF_UP);
+
+            BigDecimal grossSubtotal = unitPriceInclusive
+                    .multiply(BigDecimal.valueOf(itemRequest.getQuantity()))
+                    .setScale(2, java.math.RoundingMode.HALF_UP);
+
+            // Capture product and tax identity now; the selected store is
+            // known only after inventory reservation and determines tax type.
             OrderItem orderItem = new OrderItem();
-
             orderItem.setProductId(product.getId());
             orderItem.setProductName(product.getName());
             orderItem.setQuantity(itemRequest.getQuantity());
-            orderItem.setUnitPrice(product.getSellingPrice());
-            orderItem.setSubtotal(subtotal);
+            orderItem.setUnitPrice(unitPriceInclusive.doubleValue());
+            orderItem.setSubtotal(grossSubtotal.doubleValue());
+            orderItem.setSkuSnapshot(product.getSku());
+            orderItem.setUnitSnapshot(product.getUnit());
+            orderItem.setMrpSnapshot(product.getMrp() == null
+                    ? null
+                    : BigDecimal.valueOf(product.getMrp())
+                            .setScale(2, java.math.RoundingMode.HALF_UP));
+            orderItem.setHsnCodeSnapshot(product.getHsnCode());
+            orderItem.setGstRateSnapshot(product.getGstRate());
+            orderItem.setDiscountAmountInclusive(BigDecimal.ZERO.setScale(2));
 
             order.addItem(orderItem);
-
-            totalAmount += subtotal;
+            totalAmount = totalAmount.add(grossSubtotal);
         }
 
 
@@ -424,7 +462,7 @@ public class OrderService {
         // SET ORDER TOTAL
         // ---------------------------------------------------------
 
-        order.setTotalAmount(totalAmount);
+        order.setTotalAmount(totalAmount.doubleValue());
 
 
         // ---------------------------------------------------------
@@ -446,6 +484,140 @@ public class OrderService {
         // ---------------------------------------------------------
 
         return processPaymentAndUpdateOrder(savedOrder);
+    }
+
+
+    // =========================================================
+    // APPLY GST AFTER INVENTORY SELECTS THE FULFILLING STORE
+    // =========================================================
+
+    private void applyGstCalculation(Order order) {
+
+        // Older pending orders may already have a reservation but predate
+        // the seller state/GSTIN snapshot columns. Recover the current store
+        // identity from Store Service once, then persist it on the order.
+        if ((order.getStoreStateSnapshot() == null
+                || order.getStoreStateSnapshot().isBlank())
+                && order.getFulfillmentStoreId() != null) {
+            List<OnlineStoreResponse> eligibleStores =
+                    storeServiceClient.getOnlineEligibleStores();
+
+            OnlineStoreResponse selectedStore = eligibleStores == null
+                    ? null
+                    : eligibleStores.stream()
+                            .filter(store -> store != null
+                                    && order.getFulfillmentStoreId().equals(store.id()))
+                            .findFirst()
+                            .orElse(null);
+
+            if (selectedStore != null) {
+                order.setStoreStateSnapshot(selectedStore.state());
+                order.setStoreGstinSnapshot(selectedStore.gstin());
+                order.setStoreNameSnapshot(selectedStore.storeName());
+                orderRepository.save(order);
+            }
+        }
+
+        if (order.getStoreStateSnapshot() == null
+                || order.getStoreStateSnapshot().isBlank()) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "The selected store has no state configured. GST cannot be calculated."
+            );
+        }
+
+        if (order.getDeliveryState() == null
+                || order.getDeliveryState().isBlank()) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "The delivery address has no state configured. GST cannot be calculated."
+            );
+        }
+
+        final boolean intraState;
+        try {
+            intraState = gstPlaceOfSupplyResolver.isIntraState(
+                    order.getStoreStateSnapshot(),
+                    order.getStoreGstinSnapshot(),
+                    order.getDeliveryState()
+            );
+        } catch (IllegalArgumentException exception) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    exception.getMessage(),
+                    exception
+            );
+        }
+
+        BigDecimal orderTotal = BigDecimal.ZERO.setScale(2);
+
+        for (OrderItem item : order.getItems()) {
+            // Backward compatibility for an older pending order that predates
+            // the GST snapshots. Capture the currently configured rate once.
+            if (item.getGstRateSnapshot() == null) {
+                ProductResponse product =
+                        productServiceClient.getProductById(item.getProductId());
+
+                if (product == null || product.getGstRate() == null
+                        || !Boolean.TRUE.equals(product.getSellingPriceIncludesGst())) {
+                    throw new ResponseStatusException(
+                            HttpStatus.CONFLICT,
+                            "GST configuration is missing for product "
+                                    + item.getProductId()
+                                    + ". Configure its GST rate before retrying payment."
+                    );
+                }
+
+                item.setGstRateSnapshot(product.getGstRate());
+                item.setSkuSnapshot(product.getSku());
+                item.setUnitSnapshot(product.getUnit());
+                item.setHsnCodeSnapshot(product.getHsnCode());
+                if (item.getMrpSnapshot() == null && product.getMrp() != null) {
+                    item.setMrpSnapshot(BigDecimal.valueOf(product.getMrp())
+                            .setScale(2, java.math.RoundingMode.HALF_UP));
+                }
+            }
+
+            BigDecimal unitPrice = BigDecimal.valueOf(item.getUnitPrice())
+                    .setScale(2, java.math.RoundingMode.HALF_UP);
+            BigDecimal discount = item.getDiscountAmountInclusive() == null
+                    ? BigDecimal.ZERO.setScale(2)
+                    : item.getDiscountAmountInclusive();
+
+            GstCalculationService.LineCalculation calculation =
+                    gstCalculationService.calculateInclusive(
+                            unitPrice,
+                            item.getQuantity(),
+                            discount,
+                            item.getGstRateSnapshot(),
+                            intraState
+                    );
+
+            item.setDiscountAmountInclusive(calculation.discountAmountInclusive());
+            item.setTaxableAmount(calculation.taxableAmount());
+            item.setTaxAmount(calculation.taxAmount());
+            item.setCgstAmount(calculation.cgstAmount());
+            item.setSgstAmount(calculation.sgstAmount());
+            item.setIgstAmount(calculation.igstAmount());
+            item.setSubtotal(calculation.lineTotalInclusive().doubleValue());
+
+            orderTotal = orderTotal.add(calculation.lineTotalInclusive());
+        }
+
+        order.setTotalAmount(
+                orderTotal.setScale(2, java.math.RoundingMode.HALF_UP).doubleValue()
+        );
+
+        log.info(
+                "GST calculated for order. orderId={}, storeState={}, deliveryState={}, intraState={}, total={}",
+                order.getId(),
+                order.getStoreStateSnapshot(),
+                order.getDeliveryState(),
+                intraState,
+                order.getTotalAmount()
+        );
+
+        orderRepository.save(order);
     }
 
 
@@ -500,6 +672,23 @@ public class OrderService {
 
             OnlineStoreResponse store = candidate.store();
 
+            // Validate seller and destination tax states before making the
+            // remote inventory reservation, avoiding a held reservation when
+            // tax jurisdiction data is incomplete or inconsistent.
+            try {
+                gstPlaceOfSupplyResolver.isIntraState(
+                        store.state(),
+                        store.gstin(),
+                        order.getDeliveryState()
+                );
+            } catch (IllegalArgumentException exception) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        exception.getMessage(),
+                        exception
+                );
+            }
+
             InventoryReservationRequest reservationRequest =
                     new InventoryReservationRequest(
                             "ONLINE_ORDER",
@@ -544,6 +733,8 @@ public class OrderService {
                 order.setStoreAddressSnapshot(
                         buildStoreAddressSnapshot(store)
                 );
+                order.setStoreStateSnapshot(store.state());
+                order.setStoreGstinSnapshot(store.gstin());
                 order.setStoreDistanceKm(candidate.distanceKm());
 
                 order.setReservationId(
@@ -1007,7 +1198,9 @@ public class OrderService {
             Order savedOrder) {
 
         // Inventory must be reserved or renewed before payment processing.
+        // The selected fulfillment store determines the GST place of supply.
         ensureInventoryReservationReady(savedOrder);
+        applyGstCalculation(savedOrder);
 
         // Record when this payment attempt begins.
         savedOrder.setLastPaymentAttemptAt(LocalDateTime.now());
@@ -1206,6 +1399,8 @@ public class OrderService {
         }
 
 
+        OrderTaxTotals taxTotals = OrderTaxTotals.fromItems(order.getItems());
+
         return OrderStatusResponse.builder()
                 .orderId(order.getId())
                 .userId(order.getUserId())
@@ -1221,6 +1416,11 @@ public class OrderService {
                 .paymentStatus(paymentStatus)
                 .transactionId(transactionId)
                 .paymentDate(paymentDate)
+                .totalTaxableAmount(taxTotals.taxableAmount())
+                .totalTaxAmount(taxTotals.taxAmount())
+                .cgstAmount(taxTotals.cgstAmount())
+                .sgstAmount(taxTotals.sgstAmount())
+                .igstAmount(taxTotals.igstAmount())
                 .build();
     }
 
