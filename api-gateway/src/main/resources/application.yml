@@ -97,6 +97,14 @@ spring:
           predicates:
             - Path=/inventory/**
 
+        # =========================
+        # POS SERVICE
+        # =========================
+        - id: POS-SERVICE
+          uri: lb://POS-SERVICE
+          predicates:
+           - Path=/pos/**
+
 eureka:
   instance:
     prefer-ip-address: true
