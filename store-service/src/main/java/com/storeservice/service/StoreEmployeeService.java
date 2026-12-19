@@ -313,4 +313,19 @@ public class StoreEmployeeService {
                 employee.getUpdatedAt()
         );
     }
+
+    @Transactional(readOnly = true)
+    public com.storeservice.dto.InternalEmployeeAssignmentResponse getActiveAssignmentByUserId(Long userId) {
+        StoreEmployee employee = employeeRepository.findByUserId(userId)
+                .filter(e -> e.getEmploymentStatus() == EmploymentStatus.ACTIVE)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "No active store assignment found for user"));
+
+        return new com.storeservice.dto.InternalEmployeeAssignmentResponse(
+                employee.getUserId(),
+                employee.getStore().getId(),
+                employee.getDesignation().name(),
+                employee.getEmploymentStatus().name()
+        );
+    }
 }

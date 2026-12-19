@@ -47,13 +47,7 @@ public class StoreController {
         );
     }
 
-    // =========================================================
-    // ONLINE STORE DISCOVERY
-    // Accessible to authenticated CUSTOMER and ADMIN users.
-    // =========================================================
-
     @GetMapping("/online-eligible")
-    @PreAuthorize("hasAnyRole('ADMIN', 'CUSTOMER')")
     public ResponseEntity<List<OnlineStoreResponse>>
     getOnlineEligibleStores() {
 

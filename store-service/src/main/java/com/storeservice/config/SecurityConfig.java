@@ -1,4 +1,3 @@
-
 package com.storeservice.config;
 
 import jakarta.servlet.http.HttpServletResponse;
@@ -12,8 +11,8 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
-import com.storeservice.security.InternalServiceKeyFilter;
 
+import com.storeservice.security.InternalServiceKeyFilter;
 import com.storeservice.security.JwtAuthFilter;
 
 import lombok.RequiredArgsConstructor;
@@ -25,20 +24,15 @@ import lombok.RequiredArgsConstructor;
 public class SecurityConfig {
 
     private final JwtAuthFilter jwtAuthFilter;
-
     private final InternalServiceKeyFilter internalServiceKeyFilter;
 
     @Bean
-    public SecurityFilterChain securityFilterChain(
-            HttpSecurity http) throws Exception {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
 
         return http
                 .csrf(AbstractHttpConfigurer::disable)
-
                 .formLogin(AbstractHttpConfigurer::disable)
-
                 .httpBasic(AbstractHttpConfigurer::disable)
-
                 .authorizeHttpRequests(auth -> auth
 
                         // Swagger and OpenAPI
@@ -54,72 +48,50 @@ public class SecurityConfig {
                                 "/actuator/health/**"
                         ).permitAll()
 
+                        // POS internal endpoints must be matched before general internal routes.
+                        .requestMatchers(
+                                "/internal/stores/employees/**",
+                                "/internal/stores/pos/**"
+                        ).hasRole("POS_SERVICE")
+
                         .requestMatchers("/internal/stores/**")
                         .hasRole("INVENTORY_SERVICE")
 
-                        // All remaining endpoints require JWT authentication
                         .anyRequest().authenticated()
                 )
-
                 .sessionManagement(session ->
-                        session.sessionCreationPolicy(
-                                SessionCreationPolicy.STATELESS
-                        )
+                        session.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
                 )
-
                 .exceptionHandling(exception -> exception
-
-                        .authenticationEntryPoint(
-                                (request, response, authException) -> {
-
-                                    response.setStatus(
-                                            HttpServletResponse.SC_UNAUTHORIZED
-                                    );
-
-                                    response.setContentType(
-                                            "application/json"
-                                    );
-
-                                    response.getWriter().write("""
-                                            {
-                                                "success": false,
-                                                "message": "Authentication required"
-                                            }
-                                            """);
-                                }
-                        )
-
-                        .accessDeniedHandler(
-                                (request, response, accessDeniedException) -> {
-
-                                    response.setStatus(
-                                            HttpServletResponse.SC_FORBIDDEN
-                                    );
-
-                                    response.setContentType(
-                                            "application/json"
-                                    );
-
-                                    response.getWriter().write("""
-                                            {
-                                                "success": false,
-                                                "message": "Access denied"
-                                            }
-                                            """);
-                                }
-                        )
+                        .authenticationEntryPoint((request, response, authException) -> {
+                            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                            response.setContentType("application/json");
+                            response.getWriter().write("""
+                                    {
+                                        "success": false,
+                                        "message": "Authentication required"
+                                    }
+                                    """);
+                        })
+                        .accessDeniedHandler((request, response, accessDeniedException) -> {
+                            response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                            response.setContentType("application/json");
+                            response.getWriter().write("""
+                                    {
+                                        "success": false,
+                                        "message": "Access denied"
+                                    }
+                                    """);
+                        })
                 )
-
                 .addFilterBefore(
                         internalServiceKeyFilter,
                         UsernamePasswordAuthenticationFilter.class
                 )
-
                 .addFilterBefore(
                         jwtAuthFilter,
                         UsernamePasswordAuthenticationFilter.class
                 )
-
                 .build();
     }
 }

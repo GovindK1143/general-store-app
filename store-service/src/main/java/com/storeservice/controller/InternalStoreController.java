@@ -1,7 +1,8 @@
-
 package com.storeservice.controller;
 
 import com.storeservice.dto.InternalStoreResponse;
+import com.storeservice.dto.InternalEmployeeAssignmentResponse;
+import com.storeservice.service.StoreEmployeeService;
 import com.storeservice.service.StoreService;
 
 import lombok.RequiredArgsConstructor;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class InternalStoreController {
 
     private final StoreService storeService;
+    private final StoreEmployeeService storeEmployeeService;
 
     @GetMapping("/{id}")
     @PreAuthorize("hasRole('INVENTORY_SERVICE')")
@@ -29,4 +31,18 @@ public class InternalStoreController {
                 storeService.getStoreForInventory(id)
         );
     }
+
+    @GetMapping("/pos/{id}")
+    @PreAuthorize("hasRole('POS_SERVICE')")
+    public ResponseEntity<InternalStoreResponse> getStoreForPos(@PathVariable Long id) {
+        return ResponseEntity.ok(storeService.getStoreForInventory(id));
+    }
+
+    @GetMapping("/employees/{userId}/assignment")
+    @PreAuthorize("hasRole('POS_SERVICE')")
+    public ResponseEntity<InternalEmployeeAssignmentResponse> getActiveEmployeeAssignment(
+            @PathVariable Long userId) {
+        return ResponseEntity.ok(storeEmployeeService.getActiveAssignmentByUserId(userId));
+    }
+
 }

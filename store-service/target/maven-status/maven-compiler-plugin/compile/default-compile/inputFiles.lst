@@ -5,6 +5,7 @@ D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\controller\Sto
 D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\controller\StoreEmployeeController.java
 D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\controller\StoreOperatingHoursController.java
 D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\dto\AuthUserResponse.java
+D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\dto\InternalEmployeeAssignmentResponse.java
 D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\dto\InternalStoreResponse.java
 D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\dto\OnlineStoreResponse.java
 D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\dto\StoreEmployeeRequest.java

@@ -21,6 +21,7 @@ com\storeservice\exception\StoreEmployeeNotFoundException.class
 com\storeservice\repository\StoreEmployeeRepository.class
 com\storeservice\exception\StoreNotFoundException.class
 com\storeservice\exception\EmployeeAssignmentConflictException.class
+com\storeservice\dto\InternalEmployeeAssignmentResponse.class
 com\storeservice\dto\StoreEmployeeStatusRequest.class
 com\storeservice\dto\StoreRequest.class
 com\storeservice\exception\GlobalExceptionHandler.class
