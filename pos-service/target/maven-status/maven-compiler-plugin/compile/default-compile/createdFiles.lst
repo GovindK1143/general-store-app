@@ -1,0 +1,5 @@
+com\posservice\security\JwtAuthFilter.class
+com\posservice\security\PosUserPrincipal.class
+com\posservice\security\SecurityConfig.class
+com\posservice\security\JwtService.class
+com\posservice\PosServiceApplication.class
