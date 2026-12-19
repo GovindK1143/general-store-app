@@ -3,7 +3,6 @@ package com.inventoryservice.service;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,19 +18,15 @@ import com.inventoryservice.model.enums.InventoryTransactionType;
 import com.inventoryservice.client.ProductServiceClient;
 import com.inventoryservice.client.StoreServiceClient;
 
-import com.inventoryservice.dto.InventoryAvailabilityResponse;
 import com.inventoryservice.dto.InventoryResponse;
 import com.inventoryservice.dto.ProductServiceResponse;
 import com.inventoryservice.dto.StockAdjustmentRequest;
 import com.inventoryservice.dto.StoreServiceResponse;
 
-import com.inventoryservice.exception.IdempotencyConflictException;
-
 import com.inventoryservice.model.InventoryTransaction;
 import com.inventoryservice.model.OutboxEvent;
 import com.inventoryservice.model.StoreInventory;
 
-import com.inventoryservice.model.enums.InventoryTransactionType;
 import com.inventoryservice.model.enums.OutboxPublishStatus;
 
 import com.inventoryservice.repository.InventoryTransactionRepository;
@@ -44,11 +39,8 @@ import jakarta.persistence.EntityManager;
 
 import lombok.RequiredArgsConstructor;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
-import org.springframework.beans.factory.annotation.Value;
 
 @Service
 @RequiredArgsConstructor

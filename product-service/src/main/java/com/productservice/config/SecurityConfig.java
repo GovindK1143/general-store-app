@@ -48,7 +48,8 @@ public class SecurityConfig {
                                 "/products/featured",
                                 "/products/id/**",
                                 "/products/category/**",
-                                "/products/search"
+                                "/products/search",
+                                "/products/lookup"
                         ).permitAll()
 
                         // ADMIN ONLY - VIEW ALL PRODUCTS, INCLUDING INACTIVE

@@ -176,6 +176,18 @@ public class ProductController {
     }
 
     // =========================================================
+    // LOOK UP ACTIVE PRODUCT BY SKU OR BARCODE (POS SCANNER)
+    // =========================================================
+
+    @GetMapping("/lookup")
+    public ResponseEntity<ProductResponse> lookupByScanCode(
+            @RequestParam("code") String code) {
+        return ResponseEntity.ok(
+                productMapper.toResponse(
+                        productService.findActiveProductByScanCode(code)));
+    }
+
+    // =========================================================
     // UPDATE STOCK - LEGACY COMPATIBILITY
     // =========================================================
 

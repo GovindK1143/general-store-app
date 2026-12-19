@@ -26,6 +26,9 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
 	boolean existsBySkuIgnoreCaseAndIdNot(String sku, Long id);
 
+	// Active product lookup by scanner code (SKU or barcode).
+	java.util.Optional<Product> findFirstByActiveTrueAndSkuIgnoreCaseOrActiveTrueAndBarcodeIgnoreCase(String sku, String barcode);
+
 	// Barcode uniqueness checks
 
 	boolean existsByBarcodeIgnoreCase(String barcode);

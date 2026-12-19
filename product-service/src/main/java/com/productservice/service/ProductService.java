@@ -293,6 +293,22 @@ public class ProductService {
     }
 
     // =========================================================
+    // LOOK UP ACTIVE PRODUCT BY SKU OR BARCODE (POS SCANNER)
+    // =========================================================
+
+    public Product findActiveProductByScanCode(String code) {
+        if (code == null || code.trim().isEmpty()) {
+            throw new IllegalArgumentException("SKU or barcode is required");
+        }
+        String normalizedCode = code.trim();
+        return productRepository
+                .findFirstByActiveTrueAndSkuIgnoreCaseOrActiveTrueAndBarcodeIgnoreCase(
+                        normalizedCode, normalizedCode)
+                .orElseThrow(() -> new ProductNotFoundException(
+                        "No active product found for the supplied SKU or barcode"));
+    }
+
+    // =========================================================
     // UPDATE PRODUCT
     // =========================================================
 

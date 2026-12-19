@@ -5,7 +5,6 @@ import java.util.List;
 
 import jakarta.validation.Valid;
 
-import com.inventoryservice.dto.InventoryAvailabilityResponse;
 import com.inventoryservice.dto.InventoryResponse;
 import com.inventoryservice.dto.StockAdjustmentRequest;
 
