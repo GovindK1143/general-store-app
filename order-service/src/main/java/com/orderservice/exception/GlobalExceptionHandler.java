@@ -8,6 +8,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.server.ResponseStatusException;
 
 import feign.FeignException;
 
@@ -99,6 +100,27 @@ public class GlobalExceptionHandler {
                 "Downstream service is currently unavailable"
         );
     }
+
+
+    // =========================================================
+    // HTTP STATUS EXCEPTION
+    // =========================================================
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<Map<String, Object>> handleResponseStatusException(
+            ResponseStatusException exception) {
+
+        HttpStatus status = HttpStatus.valueOf(
+                exception.getStatusCode().value()
+        );
+
+        String message = exception.getReason() != null
+                ? exception.getReason()
+                : exception.getMessage();
+
+        return buildResponse(status, message);
+    }
+
 
     // =========================================================
     // GENERIC ERROR

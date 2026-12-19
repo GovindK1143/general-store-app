@@ -105,6 +105,7 @@ public class CartController {
         return ResponseEntity.ok(
                 cartService.checkout(
                         userId,
+                        request.getStoreId(),
                         request.getAddressId()
                 )
         );

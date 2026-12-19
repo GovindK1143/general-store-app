@@ -232,6 +232,13 @@ public class OrderService {
             );
         }
 
+        // Validate the customer's selected fulfillment store.
+        if (request.getStoreId() == null || request.getStoreId() <= 0) {
+            throw new InvalidOrderException(
+                    "A valid store ID is required"
+            );
+        }
+
 
         // ---------------------------------------------------------
         // VALIDATE ORDER ITEMS AND DUPLICATE PRODUCTS
@@ -283,7 +290,8 @@ public class OrderService {
                 findMatchingPendingOrder(
                         userId,
                         request.getItems(),
-                        selectedAddress.id()
+                        selectedAddress.id(),
+                        request.getStoreId()
                 );
 
 
@@ -342,6 +350,9 @@ public class OrderService {
         Order order = new Order();
 
         order.setUserId(userId);
+
+        // Preserve the customer's selected store.
+        order.setFulfillmentStoreId(request.getStoreId());
         // Preserve delivery details independently of the saved
         // address, which the customer may edit later.
         order.setDeliveryAddressId(selectedAddress.id());
@@ -645,10 +656,30 @@ public class OrderService {
             );
         }
 
+        // The customer-selected store must be present.
+        Long selectedStoreId = order.getFulfillmentStoreId();
+
+        if (selectedStoreId == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Selected fulfillment store is required."
+            );
+        }
+
+        // Only allow the store explicitly selected by the customer.
+        // findEligibleStores() has already applied active status,
+        // online fulfilment and delivery-radius validation.
+        candidates = candidates.stream()
+                .filter(candidate ->
+                        candidate.store() != null
+                                && selectedStoreId.equals(candidate.store().id()))
+                .toList();
+
         if (candidates.isEmpty()) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
-                    "No eligible nearby store can deliver to this address."
+                    "The selected store cannot deliver to this address. "
+                            + "Please select another eligible store."
             );
         }
 
@@ -761,8 +792,7 @@ public class OrderService {
                 if (isStoreInventoryUnavailable(exception)) {
 
                     log.warn(
-                            "Store cannot fulfil the complete order. " +
-                                    "Trying the next eligible store. " +
+                            "Selected store cannot fulfil the complete order. " +
                                     "orderId={}, storeId={}, status={}",
                             order.getId(),
                             store.id(),
@@ -786,8 +816,9 @@ public class OrderService {
 
         throw new ResponseStatusException(
                 HttpStatus.CONFLICT,
-                "Sorry, no single nearby store currently has all requested "
-                        + "products and quantities available."
+                "The selected store does not have sufficient stock "
+                        + "for all products in your cart. "
+                        + "Please update your cart or select another store."
         );
     }
 
@@ -1118,7 +1149,8 @@ public class OrderService {
     private Order findMatchingPendingOrder(
             Long userId,
             List<OrderItemRequest> requestedItems,
-            Long requestedAddressId) {
+            Long requestedAddressId,
+            Long requestedStoreId) {
 
         // Build a map of product ID -> requested quantity.
         Map<Long, Integer> requestedQuantities =
@@ -1156,6 +1188,13 @@ public class OrderService {
             if (!Objects.equals(
                     existingOrder.getDeliveryAddressId(),
                     requestedAddressId)) {
+                continue;
+            }
+
+            // Never reuse a pending order belonging to another store.
+            if (!Objects.equals(
+                    existingOrder.getFulfillmentStoreId(),
+                    requestedStoreId)) {
                 continue;
             }
 

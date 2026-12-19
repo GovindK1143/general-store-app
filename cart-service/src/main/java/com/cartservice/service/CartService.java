@@ -333,7 +333,7 @@ public class CartService {
             value = "carts",
             key = "'user:' + #userId"
     )
-    public Object checkout(Long userId, Long addressId) {
+    public Object checkout(Long userId,Long storeId,Long addressId) {
         {
 
             validateUserId(userId);
@@ -341,6 +341,12 @@ public class CartService {
             if (addressId == null || addressId <= 0) {
                 throw new CartException(
                         "A valid delivery address ID is required"
+                );
+            }
+
+            if (storeId == null || storeId <= 0) {
+                throw new CartException(
+                        "A valid store ID is required"
                 );
             }
 
@@ -383,7 +389,11 @@ public class CartService {
             }
 
             CreateOrderRequest request =
-                    new CreateOrderRequest(addressId, orderItems);
+                    new CreateOrderRequest(
+                            storeId,
+                            addressId,
+                            orderItems
+                    );
 
             log.info(
                     "Checking out cart. userId={}, cartId={}, itemCount={}, addressId={}",

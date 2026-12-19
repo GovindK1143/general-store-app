@@ -31,7 +31,6 @@ class OnlineStoreSelectionServiceTest {
             String latitude,
             String longitude,
             String radius) {
-
         return new OnlineStoreResponse(
                 id,
                 "QM-" + id,
@@ -46,7 +45,8 @@ class OnlineStoreSelectionServiceTest {
                 new BigDecimal(radius),
                 onlineEnabled,
                 status,
-                "Asia/Kolkata"
+                "Asia/Kolkata",
+                "37ABCDE1234F1Z5"
         );
     }
 

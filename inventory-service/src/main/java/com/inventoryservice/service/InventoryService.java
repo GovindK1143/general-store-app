@@ -10,6 +10,11 @@ import java.util.Map;
 import java.util.UUID;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+import com.inventoryservice.exception.IdempotencyConflictException;
+import com.inventoryservice.model.enums.InventoryTransactionType;
 
 import com.inventoryservice.client.ProductServiceClient;
 import com.inventoryservice.client.StoreServiceClient;
@@ -43,6 +48,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.beans.factory.annotation.Value;
 
 @Service
 @RequiredArgsConstructor
@@ -62,6 +68,12 @@ public class InventoryService {
     private final ObjectMapper objectMapper;
 
     private final EntityManager entityManager;
+
+    @Value("${quickmart.security.internal.store-service-key}")
+    private String storeServiceKey;
+
+    @Value("${quickmart.security.internal.pos-service-key}")
+    private String posServiceKey;
 
     public InventoryResponse adjustStock(
             Long storeId,
@@ -101,7 +113,7 @@ public class InventoryService {
         }
 
         // Verify Store Service and Product Service records.
-        verifyStore(storeId, authorization);
+        verifyStoreForPublicAvailability(storeId);
 
         ProductServiceResponse product =
                 verifyProduct(productId, authorization);
@@ -225,12 +237,7 @@ public class InventoryService {
         transactionRepository.saveAndFlush(transaction);
 
         // Persist an event in the same database transaction.
-        createOutboxEvent(
-                inventory,
-                transaction,
-                request
-        );
-
+        createOutboxEvent(inventory, transaction);
         return toInventoryResponse(inventory);
     }
 
@@ -268,7 +275,7 @@ public class InventoryService {
             Long productId,
             String authorization) {
 
-        verifyStore(storeId, authorization);
+        verifyStoreForPublicAvailability(storeId);
 
         ProductServiceResponse product =
                 verifyProduct(productId, authorization);
@@ -301,6 +308,72 @@ public class InventoryService {
                 availableQuantity.signum() > 0,
                 availableQuantity.compareTo(threshold) <= 0
         );
+    }
+
+
+    private StoreServiceResponse verifyStoreForPublicAvailability(
+            Long storeId) {
+
+        try {
+            StoreServiceResponse store =
+                    storeServiceClient.getStoreByIdInternal(
+                            storeId,
+                            storeServiceKey
+                    );
+
+            if (store == null || store.id() == null) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_GATEWAY,
+                        "Store Service returned an invalid response"
+                );
+            }
+
+            if (!"ACTIVE".equalsIgnoreCase(store.status())) {
+                throw new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Selected store is not active"
+                );
+            }
+
+            if (!Boolean.TRUE.equals(
+                    store.onlineFulfillmentEnabled())) {
+
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "Selected store is not enabled for online fulfillment"
+                );
+            }
+
+            return store;
+
+        } catch (FeignException.NotFound exception) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "Store not found: " + storeId
+            );
+
+        } catch (FeignException.Unauthorized exception) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED,
+                    "Inventory Service authentication with Store Service failed"
+            );
+
+        } catch (FeignException.Forbidden exception) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Inventory Service is not authorized to access Store Service"
+            );
+
+        } catch (FeignException exception) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY,
+                    "Unable to communicate with Store Service"
+            );
+        }
     }
 
     private void validateAdjustmentRequest(
@@ -467,6 +540,168 @@ public class InventoryService {
         }
     }
 
+    /**
+     * POS-only stock deduction.
+     * The POS Service must validate the cashier's active store assignment
+     * before calling this method.
+     */
+    public InventoryResponse deductPosSaleStock(
+            Long storeId,
+            Long productId,
+            com.inventoryservice.dto.PosStockSaleRequest request) {
+
+        if (request == null || request.quantity() == null
+                || request.quantity().signum() <= 0
+                || request.posTransactionId() == null
+                || request.actorUserId() == null
+                || request.idempotencyKey() == null
+                || request.idempotencyKey().isBlank()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Invalid POS stock sale request"
+            );
+        }
+
+        var previousOpt = transactionRepository.findByIdempotencyKey(
+                request.idempotencyKey()
+        );
+
+        if (previousOpt.isPresent()) {
+            InventoryTransaction previous = previousOpt.get();
+
+            boolean same = previous.getStoreId().equals(storeId)
+                    && previous.getProductId().equals(productId)
+                    && previous.getTransactionType() == InventoryTransactionType.POS_SALE
+                    && previous.getQuantityDelta().compareTo(request.quantity().negate()) == 0
+                    && java.util.Objects.equals(
+                    previous.getReferenceId(), request.posTransactionId())
+                    && java.util.Objects.equals(
+                    previous.getActorUserId(), request.actorUserId());
+
+            if (!same) {
+                throw new IdempotencyConflictException(
+                        "Idempotency key was already used for a different POS stock operation"
+                );
+            }
+
+            return getCurrentInventory(storeId, productId);
+        }
+
+        try {
+            StoreServiceResponse store =
+                    storeServiceClient.getStoreByIdForPos(storeId, posServiceKey);
+
+            if (store == null || store.id() == null) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_GATEWAY,
+                        "Store Service returned an invalid response"
+                );
+            }
+
+            if (!"ACTIVE".equalsIgnoreCase(store.status())) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "POS sales are not allowed for an inactive store"
+                );
+            }
+
+        } catch (FeignException.NotFound ex) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "Store not found: " + storeId
+            );
+        } catch (FeignException ex) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY,
+                    "Unable to verify store with Store Service"
+            );
+        }
+
+        inventoryRepository.insertIfAbsent(
+                storeId,
+                productId,
+                BigDecimal.ZERO
+        );
+
+        StoreInventory inventory =
+                inventoryRepository.findByStoreIdAndProductIdForUpdate(
+                        storeId,
+                        productId
+                ).orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.INTERNAL_SERVER_ERROR,
+                        "Unable to initialize inventory record"
+                ));
+
+        // Re-check after obtaining the row lock to prevent duplicate deductions.
+        var lockedRetry = transactionRepository.findByIdempotencyKey(
+                request.idempotencyKey()
+        );
+
+        if (lockedRetry.isPresent()) {
+            InventoryTransaction previous = lockedRetry.get();
+
+            boolean same = previous.getStoreId().equals(storeId)
+                    && previous.getProductId().equals(productId)
+                    && previous.getTransactionType() == InventoryTransactionType.POS_SALE
+                    && previous.getQuantityDelta().compareTo(request.quantity().negate()) == 0
+                    && java.util.Objects.equals(
+                    previous.getReferenceId(), request.posTransactionId())
+                    && java.util.Objects.equals(
+                    previous.getActorUserId(), request.actorUserId());
+
+            if (!same) {
+                throw new IdempotencyConflictException(
+                        "Idempotency key was already used for a different POS stock operation"
+                );
+            }
+
+            return toInventoryResponse(inventory);
+        }
+
+        BigDecimal onHandBefore = inventory.getOnHandQuantity();
+        BigDecimal reservedBefore = inventory.getReservedQuantity();
+        BigDecimal availableBefore = inventory.getAvailableQuantity();
+
+        if (availableBefore == null) {
+            availableBefore = onHandBefore.subtract(reservedBefore);
+        }
+
+        if (availableBefore.compareTo(request.quantity()) < 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Insufficient available stock. Available: " + availableBefore
+            );
+        }
+
+        BigDecimal delta = request.quantity().negate();
+        BigDecimal onHandAfter = onHandBefore.add(delta);
+
+        inventory.setOnHandQuantity(onHandAfter);
+        inventoryRepository.saveAndFlush(inventory);
+        entityManager.refresh(inventory);
+
+        InventoryTransaction transaction = new InventoryTransaction();
+        transaction.setStoreId(storeId);
+        transaction.setProductId(productId);
+        transaction.setTransactionType(InventoryTransactionType.POS_SALE);
+        transaction.setQuantityDelta(delta);
+        transaction.setOnHandBefore(onHandBefore);
+        transaction.setOnHandAfter(onHandAfter);
+        transaction.setReservedBefore(reservedBefore);
+        transaction.setReservedAfter(reservedBefore);
+        transaction.setReferenceType("POS_SALE");
+        transaction.setReferenceId(request.posTransactionId());
+        transaction.setActorUserId(request.actorUserId());
+        transaction.setReason("POS sale " + request.posTransactionId());
+        transaction.setIdempotencyKey(request.idempotencyKey());
+
+        transactionRepository.saveAndFlush(transaction);
+
+        createOutboxEvent(inventory, transaction);
+
+        return toInventoryResponse(inventory);
+    }
+
     private InventoryResponse getCurrentInventory(
             Long storeId,
             Long productId) {
@@ -508,8 +743,7 @@ public class InventoryService {
 
     private void createOutboxEvent(
             StoreInventory inventory,
-            InventoryTransaction transaction,
-            StockAdjustmentRequest request) {
+            InventoryTransaction transaction) {
 
         String eventId = UUID.randomUUID().toString();
 
@@ -520,8 +754,10 @@ public class InventoryService {
         payload.put("storeId", inventory.getStoreId());
         payload.put("productId", inventory.getProductId());
         payload.put("transactionId", transaction.getId());
-        payload.put("transactionType", request.transactionType().name());
-        payload.put("quantityDelta", request.quantityDelta());
+        payload.put("transactionType", transaction.getTransactionType().name());
+        payload.put("quantityDelta", transaction.getQuantityDelta());
+        payload.put("referenceType", transaction.getReferenceType());
+        payload.put("referenceId", transaction.getReferenceId());
         payload.put("onHandQuantity", inventory.getOnHandQuantity());
         payload.put("reservedQuantity", inventory.getReservedQuantity());
         payload.put("availableQuantity", inventory.getAvailableQuantity());
@@ -533,11 +769,7 @@ public class InventoryService {
         event.setAggregateType("STORE_INVENTORY");
         event.setAggregateId(inventory.getId());
         event.setEventType("InventoryStockChanged");
-
-        event.setPayload(
-                objectMapper.valueToTree(payload)
-        );
-
+        event.setPayload(objectMapper.valueToTree(payload));
         event.setPublishStatus(OutboxPublishStatus.PENDING);
         event.setRetryCount(0);
 

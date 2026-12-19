@@ -100,7 +100,6 @@ public class InventoryController {
     @GetMapping(
             "/stores/{storeId}/products/{productId}/availability"
     )
-    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<InventoryAvailabilityResponse>
     getAvailability(
 
@@ -108,7 +107,10 @@ public class InventoryController {
 
             @PathVariable Long productId,
 
-            @RequestHeader(HttpHeaders.AUTHORIZATION)
+            @RequestHeader(
+                    value = HttpHeaders.AUTHORIZATION,
+                    required = false
+            )
             String authorization) {
 
         return ResponseEntity.ok(

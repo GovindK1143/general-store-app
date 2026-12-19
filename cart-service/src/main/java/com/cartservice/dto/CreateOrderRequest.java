@@ -11,6 +11,8 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class CreateOrderRequest {
 
+    private Long storeId;
+
     private Long addressId;
 
     private List<OrderItemRequest> items;

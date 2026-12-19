@@ -1,4 +1,3 @@
-
 package com.inventoryservice.client;
 
 import com.inventoryservice.dto.StoreServiceResponse;
@@ -29,5 +28,12 @@ public interface StoreServiceClient {
             @PathVariable("id") Long id,
             @RequestHeader("X-QuickMart-Service-Key")
             String serviceKey
+    );
+
+    // POS-only store status lookup authenticated with the dedicated POS key.
+    @GetMapping("/internal/stores/pos/{id}")
+    StoreServiceResponse getStoreByIdForPos(
+            @PathVariable("id") Long id,
+            @RequestHeader("X-QuickMart-Service-Key") String serviceKey
     );
 }

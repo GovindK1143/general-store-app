@@ -2,6 +2,7 @@ com\inventoryservice\model\enums\BusinessReferenceType.class
 com\inventoryservice\dto\InventoryReservationItemRequest.class
 com\inventoryservice\dto\InventoryReservationRequest.class
 com\inventoryservice\repository\OutboxEventRepository.class
+com\inventoryservice\dto\PosStockSaleRequest.class
 com\inventoryservice\dto\InventoryTransactionResponse.class
 com\inventoryservice\repository\InventoryReservationRepository.class
 com\inventoryservice\exception\InventoryNotFoundException.class
@@ -11,6 +12,7 @@ com\inventoryservice\security\SecurityConfig.class
 com\inventoryservice\dto\InventoryResponse.class
 com\inventoryservice\repository\ProcessedEventRepository.class
 com\inventoryservice\repository\InventoryTransactionRepository.class
+com\inventoryservice\controller\InternalPosInventoryController.class
 com\inventoryservice\client\ProductServiceClient.class
 com\inventoryservice\InventoryServiceApplication.class
 com\inventoryservice\exception\ReservationConflictException.class

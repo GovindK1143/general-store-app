@@ -16,6 +16,10 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class CreateOrderRequest {
 
+    @NotNull(message = "Store ID is required")
+    @Positive(message = "Store ID must be greater than zero")
+    private Long storeId;
+
     @NotNull(message = "Delivery address ID is required")
     @Positive(message = "Delivery address ID must be greater than zero")
     private Long addressId;

@@ -27,7 +27,7 @@ public class GlobalExceptionHandler {
             CartException exception) {
 
         return buildResponse(
-                HttpStatus.BAD_REQUEST,
+                exception.getStatus(),
                 exception.getMessage()
         );
     }
