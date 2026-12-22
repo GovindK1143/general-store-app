@@ -333,7 +333,11 @@ public class CartService {
             value = "carts",
             key = "'user:' + #userId"
     )
-    public Object checkout(Long userId,Long storeId,Long addressId) {
+    public Object checkout(
+            Long userId,
+            Long storeId,
+            Long addressId,
+            String authorization) {
         {
 
             validateUserId(userId);
@@ -405,7 +409,10 @@ public class CartService {
 
             // Keep using the existing OrderCheckoutService.
             Map<String, Object> response =
-                    orderCheckoutService.placeOrder(request);
+                    orderCheckoutService.placeOrder(
+                            request,
+                            authorization
+                    );
 
             if (response == null || response.isEmpty()) {
                 throw new CartException(

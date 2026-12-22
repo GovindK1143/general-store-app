@@ -49,6 +49,12 @@ public class SecurityConfig {
                                 "/v3/api-docs/**"
                         ).permitAll()
 
+                        // Public product availability for guest and customer browsing.
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/inventory/stores/*/products/*/availability"
+                        ).permitAll()
+
                         // POS stock deduction uses its dedicated service key.
                         .requestMatchers("/internal/inventory/pos-sales/**")
                         .hasRole("POS_SERVICE")

@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.http.HttpHeaders;
 
 @RestController
 @RequestMapping("/cart")
@@ -98,6 +99,7 @@ public class CartController {
     @PostMapping("/checkout")
     public ResponseEntity<?> checkout(
             @Valid @RequestBody CheckoutRequest request,
+            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization,
             Authentication authentication) {
 
         Long userId = getUserId(authentication);
@@ -106,7 +108,8 @@ public class CartController {
                 cartService.checkout(
                         userId,
                         request.getStoreId(),
-                        request.getAddressId()
+                        request.getAddressId(),
+                        authorization
                 )
         );
     }

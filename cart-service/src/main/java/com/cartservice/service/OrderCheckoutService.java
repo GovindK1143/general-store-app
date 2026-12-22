@@ -8,7 +8,6 @@ import org.springframework.stereotype.Service;
 import com.cartservice.client.OrderServiceClient;
 import com.cartservice.dto.CreateOrderRequest;
 import com.cartservice.exception.CartException;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -25,30 +24,45 @@ public class OrderCheckoutService {
     private static final String ORDER_SERVICE_CB = "orderServiceCB";
 
     private final OrderServiceClient orderServiceClient;
-
     private final ObjectMapper objectMapper;
 
     @CircuitBreaker(
             name = ORDER_SERVICE_CB,
             fallbackMethod = "orderServiceFallback"
     )
-    public Map<String, Object> placeOrder(CreateOrderRequest request) {
+    public Map<String, Object> placeOrder(
+            CreateOrderRequest request,
+            String authorization) {
 
-        log.info("Calling Order Service from OrderCheckoutService");
+        if (authorization == null || authorization.isBlank()
+                || !authorization.startsWith("Bearer ")) {
 
-        return orderServiceClient.placeOrder(request);
+            throw new CartException(
+                    "Customer authentication token is missing",
+                    HttpStatus.UNAUTHORIZED
+            );
+        }
+
+        log.info("Calling Order Service with customer authorization");
+
+        return orderServiceClient.placeOrder(
+                request,
+                authorization
+        );
     }
 
     public Map<String, Object> orderServiceFallback(
             CreateOrderRequest request,
+            String authorization,
             Exception exception) {
 
         if (exception instanceof FeignException feignException) {
 
             int statusCode = feignException.status();
 
-            // Preserve Order Service client-side validation errors.
             if (statusCode == 400
+                    || statusCode == 401
+                    || statusCode == 403
                     || statusCode == 404
                     || statusCode == 409) {
 
@@ -70,9 +84,9 @@ public class OrderCheckoutService {
         }
 
         log.error(
-                "Order Service unavailable during checkout. "
-                        + "Circuit Breaker fallback triggered. Reason: {}",
-                exception.getMessage()
+                "Order Service unavailable during checkout. Reason: {}",
+                exception.getMessage(),
+                exception
         );
 
         throw new CartException(
@@ -85,7 +99,6 @@ public class OrderCheckoutService {
 
         try {
             JsonNode root = objectMapper.readTree(responseBody);
-
             JsonNode messageNode = root.get("message");
 
             if (messageNode != null && !messageNode.isNull()) {

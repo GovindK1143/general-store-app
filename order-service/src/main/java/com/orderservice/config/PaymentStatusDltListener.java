@@ -3,10 +3,9 @@ package com.orderservice.config;
 import com.orderservice.model.Order;
 import com.orderservice.model.PaymentStatusMessage;
 import com.orderservice.repository.OrderRepository;
+import com.orderservice.service.InventoryReservationCommitService;
 import com.orderservice.service.OrderCacheService;
-import com.orderservice.service.ProductStockService;
 
-import org.apache.kafka.common.TopicPartition;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
@@ -22,10 +21,15 @@ public class PaymentStatusDltListener {
     private OrderRepository orderRepository;
 
     @Autowired
-    private ProductStockService productStockService;
+    private InventoryReservationCommitService
+            inventoryReservationCommitService;
 
     @Autowired
     private OrderCacheService orderCacheService;
+
+    // =========================================================
+    // DEAD LETTER PAYMENT STATUS RECOVERY
+    // =========================================================
 
     @KafkaListener(
             topics = "payment.status.topic-dlt",
@@ -35,23 +39,37 @@ public class PaymentStatusDltListener {
     @Transactional
     public void handleDltPaymentStatus(PaymentStatusMessage message) {
 
+        if (message == null) {
+            throw new IllegalStateException(
+                    "Received a null DLT payment status message"
+            );
+        }
+
         log.info(
-                "Received payment status from DLT. orderId={}, status={}, transactionId={}",
+                "Received payment status from DLT. " +
+                        "orderId={}, status={}, transactionId={}",
                 message.getOrderId(),
                 message.getPaymentStatus(),
                 message.getTransactionId()
         );
 
         if (message.getOrderId() == null) {
+
             log.warn("Ignoring DLT payment message without orderId");
+
             return;
         }
+
+        // =========================================================
+        // FIND ORDER
+        // =========================================================
 
         Order order = orderRepository
                 .findByIdForUpdate(message.getOrderId())
                 .orElse(null);
 
         if (order == null) {
+
             log.error(
                     "Order not found for DLT message. orderId={}",
                     message.getOrderId()
@@ -63,12 +81,17 @@ public class PaymentStatusDltListener {
             );
         }
 
+        // =========================================================
+        // PAYMENT SUCCESS RECOVERY
+        // =========================================================
+
         if ("SUCCESS".equalsIgnoreCase(message.getPaymentStatus())) {
 
             if (Boolean.TRUE.equals(order.getStockUpdated())) {
 
                 log.info(
-                        "Stock already updated. Skipping DLT recovery. orderId={}",
+                        "Inventory already committed. " +
+                                "Skipping DLT recovery. orderId={}",
                         order.getId()
                 );
 
@@ -76,38 +99,52 @@ public class PaymentStatusDltListener {
             }
 
             log.info(
-                    "Recovering stock update from DLT. orderId={}",
-                    order.getId()
+                    "Recovering inventory reservation commitment from DLT. " +
+                            "orderId={}, reservationId={}",
+                    order.getId(),
+                    order.getReservationId()
             );
 
-            productStockService.updateProductStock(order);
+            // Use the same Inventory Service workflow as the normal
+            // payment listener. Never deduct legacy Product Service stock.
+
+            inventoryReservationCommitService.commitReservation(order);
+
+            // Confirm only after Inventory Service reports COMMITTED.
 
             order.setPaymentStatus("SUCCESS");
+            order.setReservationStatus("COMMITTED");
             order.setOrderStatus("CONFIRMED");
             order.setStockUpdated(true);
 
             orderRepository.save(order);
 
-            // Evict cached order history after order update
             orderCacheService.evictUserOrders(
                     order.getUserId()
             );
 
             log.info(
-                    "DLT recovery successful. orderId={}, orderStatus={}, paymentStatus={}",
+                    "DLT inventory recovery successful. " +
+                            "orderId={}, orderStatus={}, paymentStatus={}, " +
+                            "reservationStatus={}, stockUpdated={}",
                     order.getId(),
                     order.getOrderStatus(),
-                    order.getPaymentStatus()
+                    order.getPaymentStatus(),
+                    order.getReservationStatus(),
+                    order.getStockUpdated()
             );
 
         } else if ("FAILED".equalsIgnoreCase(message.getPaymentStatus())) {
+
+            // =====================================================
+            // PAYMENT FAILURE RECOVERY
+            // =====================================================
 
             order.setPaymentStatus("FAILED");
             order.setOrderStatus("CANCELLED");
 
             orderRepository.save(order);
 
-            // Evict cached order history after order update
             orderCacheService.evictUserOrders(
                     order.getUserId()
             );
@@ -120,7 +157,8 @@ public class PaymentStatusDltListener {
         } else {
 
             log.warn(
-                    "Ignoring unsupported DLT payment status. orderId={}, status={}",
+                    "Ignoring unsupported DLT payment status. " +
+                            "orderId={}, status={}",
                     order.getId(),
                     message.getPaymentStatus()
             );

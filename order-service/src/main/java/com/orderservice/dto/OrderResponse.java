@@ -47,6 +47,9 @@ public class OrderResponse {
     private BigDecimal sgstAmount;
     private BigDecimal igstAmount;
 
+    private BigDecimal subtotal;
+    private BigDecimal deliveryFee;
+
     public static OrderResponse fromOrder(Order order) {
         List<OrderItemResponse> itemResponses = order.getItems() == null
                 ? List.of()
@@ -82,6 +85,20 @@ public class OrderResponse {
                 .cgstAmount(totals.cgstAmount())
                 .sgstAmount(totals.sgstAmount())
                 .igstAmount(totals.igstAmount())
+                .subtotal(
+                        BigDecimal.valueOf(order.getTotalAmount())
+                                .subtract(
+                                        order.getDeliveryFee() == null
+                                                ? BigDecimal.ZERO
+                                                : order.getDeliveryFee()
+                                )
+                                .setScale(2, java.math.RoundingMode.HALF_UP)
+                )
+                .deliveryFee(
+                        order.getDeliveryFee() == null
+                                ? BigDecimal.ZERO
+                                : order.getDeliveryFee()
+                )
                 .build();
     }
 }

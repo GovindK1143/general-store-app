@@ -57,6 +57,11 @@ public class SecurityConfig {
                         .requestMatchers("/internal/stores/**")
                         .hasRole("INVENTORY_SERVICE")
 
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/stores/online-eligible"
+                        ).permitAll()
+
                         .anyRequest().authenticated()
                 )
                 .sessionManagement(session ->

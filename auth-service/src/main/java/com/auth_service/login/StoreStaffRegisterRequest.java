@@ -1,4 +1,3 @@
-
 package com.auth_service.login;
 
 import com.auth_service.model.Role;
@@ -23,7 +22,10 @@ public class StoreStaffRegisterRequest {
     @Size(max = 150)
     private String email;
 
-    @NotBlank(message = "Mobile number is required")
+    /*
+     * Optional for store staff.
+     * If provided, it must be a valid Indian mobile number.
+     */
     @Pattern(
             regexp = "^[6-9][0-9]{9}$",
             message = "Please provide a valid 10-digit Indian mobile number"

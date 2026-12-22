@@ -32,7 +32,12 @@ public class User {
     @Column(nullable = false, length = 100)
     private String password;
 
-    @Column(nullable = false, unique = true, length = 10)
+    /*
+     * NULL is allowed for store staff accounts.
+     * Customer registration still requires a valid mobile number.
+     * MySQL unique indexes permit multiple NULL values.
+     */
+    @Column(nullable = true, unique = true, length = 10)
     private String mobile;
 
     @Column(length = 500)

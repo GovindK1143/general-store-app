@@ -158,6 +158,11 @@ public class Order {
     )
     private List<OrderItem> items = new ArrayList<>();
 
+    // Product subtotal and delivery fee are stored separately.
+    // totalAmount is the final payable amount, including delivery.
+    @Column(name = "delivery_fee", nullable = false, precision = 12, scale = 2)
+    private BigDecimal deliveryFee = BigDecimal.ZERO;
+
 
     // =========================================================
     // ORDER AMOUNT AND DATES

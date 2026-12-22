@@ -63,6 +63,12 @@ public class OrderService {
     private static final String PAYMENT_FAILED =
             "FAILED";
 
+    private static final BigDecimal FREE_DELIVERY_THRESHOLD =
+            new BigDecimal("500.00");
+
+    private static final BigDecimal STANDARD_DELIVERY_FEE =
+            new BigDecimal("30.00");
+
     @Autowired
     private OrderRepository orderRepository;
 
@@ -138,6 +144,40 @@ public class OrderService {
                 .stream()
                 .map(OrderResponse::fromOrder)
                 .toList();
+    }
+
+    // =========================================================
+    // GET ORDER DETAILS BY ORDER ID
+    // =========================================================
+
+    @Transactional(readOnly = true)
+    public OrderResponse getOrderById(Long orderId, Long userId, boolean admin) {
+
+        if (orderId == null || orderId <= 0) {
+            throw new InvalidOrderException("A valid order ID is required");
+        }
+
+        Order order;
+
+        if (admin) {
+            order = orderRepository.findById(orderId)
+                    .orElseThrow(() -> new OrderNotFoundException(
+                            "Order not found with ID: " + orderId
+                    ));
+        } else {
+            if (userId == null) {
+                throw new InvalidOrderException(
+                        "Authenticated customer ID is required"
+                );
+            }
+
+            order = orderRepository.findByIdAndUserId(orderId, userId)
+                    .orElseThrow(() -> new OrderNotFoundException(
+                            "Order not found with ID: " + orderId
+                    ));
+        }
+
+        return OrderResponse.fromOrder(order);
     }
 
     private CustomerAddressResponse getSelectedAddress(Long addressId) {
@@ -468,12 +508,22 @@ public class OrderService {
             totalAmount = totalAmount.add(grossSubtotal);
         }
 
-
         // ---------------------------------------------------------
-        // SET ORDER TOTAL
+        // SET DELIVERY FEE AND INITIAL ORDER TOTAL
         // ---------------------------------------------------------
 
-        order.setTotalAmount(totalAmount.doubleValue());
+        BigDecimal deliveryFee = totalAmount.compareTo(FREE_DELIVERY_THRESHOLD) < 0
+                ? STANDARD_DELIVERY_FEE
+                : BigDecimal.ZERO.setScale(2);
+
+        order.setDeliveryFee(deliveryFee);
+
+        // Initial total includes products and delivery.
+        // GST calculation below will recalculate product tax snapshots
+        // and preserve this delivery fee.
+        order.setTotalAmount(
+                totalAmount.add(deliveryFee).doubleValue()
+        );
 
 
         // ---------------------------------------------------------
@@ -615,9 +665,15 @@ public class OrderService {
             orderTotal = orderTotal.add(calculation.lineTotalInclusive());
         }
 
-        order.setTotalAmount(
-                orderTotal.setScale(2, java.math.RoundingMode.HALF_UP).doubleValue()
-        );
+        BigDecimal deliveryFee = order.getDeliveryFee() == null
+                ? BigDecimal.ZERO.setScale(2)
+                : order.getDeliveryFee();
+
+        BigDecimal finalOrderTotal = orderTotal
+                .add(deliveryFee)
+                .setScale(2, java.math.RoundingMode.HALF_UP);
+
+        order.setTotalAmount(finalOrderTotal.doubleValue());
 
         log.info(
                 "GST calculated for order. orderId={}, storeState={}, deliveryState={}, intraState={}, total={}",

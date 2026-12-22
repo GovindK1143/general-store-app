@@ -1,7 +1,6 @@
 package com.cartservice.client;
 
 import feign.RequestInterceptor;
-import feign.RequestTemplate;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -16,8 +15,14 @@ public class FeignClientInterceptor {
 
         return requestTemplate -> {
 
+            // Explicitly supplied Feign headers take priority.
+            if (requestTemplate.headers().containsKey("Authorization")) {
+                return;
+            }
+
             ServletRequestAttributes attributes =
-                    (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
+                    (ServletRequestAttributes)
+                            RequestContextHolder.getRequestAttributes();
 
             if (attributes == null) {
                 return;
@@ -28,9 +33,7 @@ public class FeignClientInterceptor {
             String authorization =
                     request.getHeader("Authorization");
 
-            if (authorization != null &&
-                    !authorization.isBlank()) {
-
+            if (authorization != null && !authorization.isBlank()) {
                 requestTemplate.header(
                         "Authorization",
                         authorization

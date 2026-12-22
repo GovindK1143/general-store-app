@@ -2,15 +2,13 @@ package com.orderservice.config;
 
 import java.util.Optional;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.orderservice.client.InventoryServiceClient;
 import com.orderservice.model.Order;
 import com.orderservice.model.PaymentStatusMessage;
 import com.orderservice.repository.OrderRepository;
+import com.orderservice.service.InventoryReservationCommitService;
 import com.orderservice.service.OrderCacheService;
 
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,13 +23,11 @@ public class PaymentStatusListener {
     private OrderRepository orderRepository;
 
     @Autowired
-    private InventoryServiceClient inventoryServiceClient;
+    private InventoryReservationCommitService
+            inventoryReservationCommitService;
 
     @Autowired
     private OrderCacheService orderCacheService;
-
-    @Value("${quickmart.security.internal.inventory-service-key}")
-    private String inventoryServiceKey;
 
     private static final int MAX_RETRIES = 5;
 
@@ -78,6 +74,7 @@ public class PaymentStatusListener {
         Order order = findOrderWithRetry(message.getOrderId());
 
         if (order == null) {
+
             log.error(
                     "Order still not found after {} retries. " +
                             "orderId={}. Kafka will retry the payment event.",
@@ -98,17 +95,16 @@ public class PaymentStatusListener {
         // =========================================================
 
         if (Boolean.TRUE.equals(order.getStockUpdated())) {
+
             log.info(
                     "Inventory is already committed for orderId={}. " +
                             "Skipping duplicate payment event.",
                     order.getId()
             );
+
             return;
         }
 
-        // PaymentProcessingService may already have persisted SUCCESS before
-        // this Kafka event is consumed. Do not let an older FAILED/PENDING
-        // event downgrade a successful payment.
         if ("SUCCESS".equalsIgnoreCase(order.getPaymentStatus())
                 && !"SUCCESS".equalsIgnoreCase(paymentStatus)) {
 
@@ -118,19 +114,23 @@ public class PaymentStatusListener {
                     order.getId(),
                     paymentStatus
             );
+
             return;
         }
 
         // =========================================================
-        // PAYMENT SUCCESS: RENEW, THEN COMMIT INVENTORY RESERVATION
+        // PAYMENT SUCCESS
+        // RENEW AND COMMIT INVENTORY RESERVATION
         // =========================================================
 
         if ("SUCCESS".equalsIgnoreCase(paymentStatus)) {
 
             try {
-                commitInventoryReservation(order);
+
+                inventoryReservationCommitService.commitReservation(order);
 
             } catch (Exception exception) {
+
                 log.error(
                         "Inventory commitment failed for paid orderId={}. " +
                                 "Order will not be confirmed; Kafka must retry " +
@@ -139,10 +139,9 @@ public class PaymentStatusListener {
                         exception
                 );
 
-                // Do not swallow this exception. Spring Kafka must retry the
-                // event. Inventory commit is idempotent, so a retry is safe
-                // even if Inventory Service committed but this DB transaction
-                // did not complete.
+                // Do not swallow this exception.
+                // Kafka must retry or route the event to DLT.
+
                 throw new IllegalStateException(
                         "Unable to commit inventory for paid orderId="
                                 + order.getId(),
@@ -150,33 +149,32 @@ public class PaymentStatusListener {
                 );
             }
 
-            // Only mark the order CONFIRMED after Inventory Service explicitly
-            // reports COMMITTED.
+            // Confirm only after Inventory Service reports COMMITTED.
+
             order.setPaymentStatus("SUCCESS");
             order.setReservationStatus("COMMITTED");
             order.setOrderStatus("CONFIRMED");
             order.setStockUpdated(true);
 
-            // =========================================================
-            // PAYMENT FAILED
-            // =========================================================
-
         } else if ("FAILED".equalsIgnoreCase(paymentStatus)) {
+
+            // =====================================================
+            // PAYMENT FAILED
+            // =====================================================
 
             order.setPaymentStatus("FAILED");
             order.setOrderStatus("CANCELLED");
             order.setStockUpdated(false);
 
-            // Do not release the reservation here. OrderService currently
-            // permits a customer to retry a FAILED/CANCELLED order. The
-            // reservation remains available for retry and Inventory Service's
-            // expiry scheduler releases it after its TTL if no retry occurs.
-
-            // =========================================================
-            // PAYMENT PENDING / UNKNOWN STATUS
-            // =========================================================
+            // Keep reservation for payment retry.
+            // Inventory Service expiry scheduler releases it
+            // if no retry occurs before its TTL.
 
         } else {
+
+            // =====================================================
+            // PAYMENT PENDING / UNKNOWN STATUS
+            // =====================================================
 
             order.setPaymentStatus("PENDING");
             order.setOrderStatus("PENDING");
@@ -207,111 +205,6 @@ public class PaymentStatusListener {
     }
 
     // =========================================================
-    // RENEW AND COMMIT ONLINE ORDER INVENTORY RESERVATION
-    // =========================================================
-
-    private void commitInventoryReservation(Order order) {
-
-        if (order.getReservationId() == null) {
-            throw new IllegalStateException(
-                    "Paid order has no inventory reservation. orderId="
-                            + order.getId()
-            );
-        }
-
-        Long reservationId = order.getReservationId();
-
-        // Renew first. This extends a still-active reservation and attempts
-        // to reactivate an EXPIRED reservation at the original store. If stock
-        // is no longer available, Inventory Service rejects renewal and this
-        // event is retried/routed to the DLT instead of confirming the order.
-        JsonNode renewalResponse =
-                inventoryServiceClient.renewOnlineOrderReservation(
-                        reservationId,
-                        inventoryServiceKey
-                );
-
-        validateReservationResponse(
-                renewalResponse,
-                reservationId,
-                "renewal"
-        );
-
-        String renewalStatus =
-                renewalResponse.path("status").asText("");
-
-        if ("COMMITTED".equalsIgnoreCase(renewalStatus)) {
-            log.info(
-                    "Inventory reservation was already committed. " +
-                            "orderId={}, reservationId={}",
-                    order.getId(),
-                    reservationId
-            );
-            return;
-        }
-
-        if (!"RESERVED".equalsIgnoreCase(renewalStatus)) {
-            throw new IllegalStateException(
-                    "Reservation cannot be committed after renewal. " +
-                            "reservationId=" + reservationId +
-                            ", status=" + renewalStatus
-            );
-        }
-
-        JsonNode commitResponse =
-                inventoryServiceClient.commitOnlineOrderReservation(
-                        reservationId,
-                        inventoryServiceKey
-                );
-
-        validateReservationResponse(
-                commitResponse,
-                reservationId,
-                "commit"
-        );
-
-        String committedStatus =
-                commitResponse.path("status").asText("");
-
-        if (!"COMMITTED".equalsIgnoreCase(committedStatus)) {
-            // Inventory Service may return EXPIRED if the reservation expires
-            // between renewal and commit. Never confirm an order in that case.
-            throw new IllegalStateException(
-                    "Inventory Service did not commit the reservation. " +
-                            "reservationId=" + reservationId +
-                            ", status=" + committedStatus
-            );
-        }
-
-        log.info(
-                "Inventory reservation committed successfully. " +
-                        "orderId={}, reservationId={}",
-                order.getId(),
-                reservationId
-        );
-    }
-
-    // =========================================================
-    // VALIDATE INVENTORY SERVICE RESPONSE
-    // =========================================================
-
-    private void validateReservationResponse(
-            JsonNode response,
-            Long expectedReservationId,
-            String operation) {
-
-        if (response == null
-                || response.path("id").asLong(0) != expectedReservationId) {
-
-            throw new IllegalStateException(
-                    "Inventory Service returned an invalid reservation "
-                            + operation + " response. reservationId="
-                            + expectedReservationId
-            );
-        }
-    }
-
-    // =========================================================
     // FIND ORDER WITH RETRY
     // =========================================================
 
@@ -325,6 +218,7 @@ public class PaymentStatusListener {
             if (orderOptional.isPresent()) {
 
                 if (attempt > 1) {
+
                     log.info(
                             "Order found after retry. orderId={}, attempt={}",
                             orderId,
@@ -345,9 +239,11 @@ public class PaymentStatusListener {
                 );
 
                 try {
+
                     Thread.sleep(RETRY_DELAY_MS);
 
                 } catch (InterruptedException exception) {
+
                     Thread.currentThread().interrupt();
 
                     log.error(

@@ -148,4 +148,26 @@ public class OrderController {
 
         return ResponseEntity.ok(response);
     }
+
+    // =========================================================
+// GET ORDER DETAILS BY ORDER ID
+// =========================================================
+
+    @GetMapping("/{id}")
+    public ResponseEntity<OrderResponse> getOrderById(
+            @PathVariable Long id,
+            @RequestAttribute(name = "userId", required = false)
+            Long userId,
+            Authentication authentication) {
+
+        boolean admin = hasRole(authentication, "ROLE_ADMIN");
+
+        OrderResponse response = orderService.getOrderById(
+                id,
+                userId,
+                admin
+        );
+
+        return ResponseEntity.ok(response);
+    }
 }

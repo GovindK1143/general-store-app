@@ -16,13 +16,13 @@ import com.auth_service.login.LoginRequest;
 import com.auth_service.login.RegisterRequest;
 import com.auth_service.login.OtpRequest;
 import com.auth_service.login.VerifyOtpRequest;
+import com.auth_service.login.StoreStaffRegisterRequest;
 import com.auth_service.model.User;
 import com.auth_service.response.LoginResponse;
 import com.auth_service.response.UserResponse;
 import com.auth_service.security.JwtUtil;
 import com.auth_service.service.AuthService;
 import com.auth_service.service.OtpService;
-import com.auth_service.login.StoreStaffRegisterRequest;
 
 @RestController
 @RequestMapping("/auth")
@@ -48,19 +48,18 @@ public class AuthController {
 
         User user = authService.registerUser(request);
 
-        return ResponseEntity
-                .status(HttpStatus.CREATED)
+        return ResponseEntity.status(HttpStatus.CREATED)
                 .body(UserResponse.from(user));
     }
 
     @PostMapping("/register-admin")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<UserResponse> registerAdmin(
             @Valid @RequestBody RegisterRequest request) {
 
         User user = authService.registerAdmin(request);
 
-        return ResponseEntity
-                .status(HttpStatus.CREATED)
+        return ResponseEntity.status(HttpStatus.CREATED)
                 .body(UserResponse.from(user));
     }
 
@@ -70,35 +69,25 @@ public class AuthController {
 
         User user = authService.authenticate(
                 request.getUsername(),
-                request.getPassword()
-        );
+                request.getPassword());
 
         if (user == null) {
-
-            return ResponseEntity
-                    .status(HttpStatus.UNAUTHORIZED)
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of(
                             "success", false,
-                            "message",
-                            "Invalid username or password"
-                    ));
+                            "message", "Invalid username or password"));
         }
 
-        return ResponseEntity.ok(
-                createLoginResponse(user)
-        );
+        return ResponseEntity.ok(createLoginResponse(user));
     }
 
     @GetMapping("/me")
     public ResponseEntity<?> getCurrentUser(
             Authentication authentication) {
 
-        return ResponseEntity.ok(
-                Map.of(
-                        "username", authentication.getName(),
-                        "message", "Authenticated successfully"
-                )
-        );
+        return ResponseEntity.ok(Map.of(
+                "username", authentication.getName(),
+                "message", "Authenticated successfully"));
     }
 
     @PostMapping("/send-otp")
@@ -107,12 +96,9 @@ public class AuthController {
 
         otpService.sendOtp(request.getMobile());
 
-        return ResponseEntity.ok(
-                Map.of(
-                        "success", true,
-                        "message", "OTP sent to mobile"
-                )
-        );
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "message", "OTP sent to mobile"));
     }
 
     @PostMapping("/verify-otp")
@@ -121,56 +107,74 @@ public class AuthController {
 
         User user = otpService.verifyOtp(
                 request.getMobile(),
-                request.getOtp()
-        );
+                request.getOtp());
 
         if (user == null) {
-
-            return ResponseEntity
-                    .status(HttpStatus.UNAUTHORIZED)
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of(
                             "success", false,
-                            "message",
-                            "Invalid or expired OTP"
-                    ));
+                            "message", "Invalid or expired OTP"));
         }
 
-        return ResponseEntity.ok(
-                createLoginResponse(user)
-        );
+        return ResponseEntity.ok(createLoginResponse(user));
     }
-
 
     @PostMapping("/change-password")
     public ResponseEntity<?> changePassword(
             @Valid @RequestBody ChangePasswordRequest request,
             Authentication authentication) {
 
-        // Explicitly require a real authenticated session, even if
-        // other /auth endpoints are configured as permitAll.
         if (authentication == null
                 || !authentication.isAuthenticated()
                 || authentication instanceof AnonymousAuthenticationToken) {
 
-            return ResponseEntity
-                    .status(HttpStatus.UNAUTHORIZED)
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of(
                             "success", false,
-                            "message", "Please sign in to change your password"
-                    ));
+                            "message", "Please sign in to change your password"));
         }
 
         authService.changePassword(
                 authentication.getName(),
-                request
-        );
+                request);
+
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "message", "Password changed successfully"));
+    }
+
+    @PostMapping("/register-store-staff")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<UserResponse> registerStoreStaff(
+            @Valid @RequestBody StoreStaffRegisterRequest request) {
+
+        User user = authService.registerStoreStaff(request);
+
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(UserResponse.from(user));
+    }
+
+    @GetMapping("/admin/users/{userId}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<UserResponse> getUserByIdForAdmin(
+            @PathVariable Long userId) {
 
         return ResponseEntity.ok(
-                Map.of(
-                        "success", true,
-                        "message", "Password changed successfully"
-                )
-        );
+                UserResponse.from(
+                        authService.getUserByIdForAdmin(userId)));
+    }
+
+    @DeleteMapping("/admin/store-staff/{userId}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<?> deleteStoreStaffForAdmin(
+            @PathVariable Long userId) {
+
+        authService.deleteStoreStaffForAdmin(userId);
+
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "message", "Store staff login account deleted",
+                "userId", userId));
     }
 
     private LoginResponse createLoginResponse(User user) {
@@ -184,33 +188,6 @@ public class AuthController {
                 user.getName(),
                 user.getEmail(),
                 user.getMobile(),
-                user.getRole().name()
-        );
+                user.getRole().name());
     }
-
-
-    @PostMapping("/register-store-staff")
-    @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<UserResponse> registerStoreStaff(
-            @Valid @RequestBody StoreStaffRegisterRequest request) {
-
-        User user = authService.registerStoreStaff(request);
-
-        return ResponseEntity
-                .status(HttpStatus.CREATED)
-                .body(UserResponse.from(user));
-    }
-
-    @GetMapping("/admin/users/{userId}")
-    @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<UserResponse> getUserByIdForAdmin(
-            @PathVariable Long userId) {
-
-        User user = authService.getUserByIdForAdmin(userId);
-
-        return ResponseEntity.ok(
-                UserResponse.from(user)
-        );
-    }
-
 }

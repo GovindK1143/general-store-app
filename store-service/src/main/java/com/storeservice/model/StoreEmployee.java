@@ -1,4 +1,3 @@
-
 package com.storeservice.model;
 
 import java.time.LocalDateTime;
@@ -47,15 +46,21 @@ public class StoreEmployee {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    // Logical reference to users_db.users.id.
-    // No cross-database JPA relationship.
+    /*
+     * Logical reference to users_db.users.id.
+     * Employee profile ID is independent of User ID.
+     */
     @Column(name = "user_id", nullable = false)
     private Long userId;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    /*
+     * NULL only for the global Super Admin profile.
+     * Store employees must have a valid store.
+     */
+    @ManyToOne(fetch = FetchType.LAZY, optional = true)
     @JoinColumn(
             name = "store_id",
-            nullable = false,
+            nullable = true,
             foreignKey = @ForeignKey(
                     name = "fk_store_employees_store"
             )
@@ -65,6 +70,7 @@ public class StoreEmployee {
     @Column(
             name = "employee_code",
             nullable = false,
+            unique = true,
             length = 40
     )
     private String employeeCode;

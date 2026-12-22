@@ -4,6 +4,7 @@ import com.inventoryservice.client.StoreServiceClient;
 import com.inventoryservice.dto.StoreServiceResponse;
 import com.inventoryservice.model.StoreInventory;
 import com.inventoryservice.repository.StoreInventoryRepository;
+import com.inventoryservice.dto.InventoryAvailabilityResponse;
 
 import feign.FeignException;
 import lombok.RequiredArgsConstructor;
@@ -69,9 +70,16 @@ public class PosInventoryAvailabilityService {
                 availableQuantity = inventory.getAvailableQuantity();
 
                 if (availableQuantity == null) {
-                    availableQuantity =
-                            inventory.getOnHandQuantity()
-                                    .subtract(inventory.getReservedQuantity());
+
+                    BigDecimal onHand = inventory.getOnHandQuantity() == null
+                            ? BigDecimal.ZERO
+                            : inventory.getOnHandQuantity();
+
+                    BigDecimal reserved = inventory.getReservedQuantity() == null
+                            ? BigDecimal.ZERO
+                            : inventory.getReservedQuantity();
+
+                    availableQuantity = onHand.subtract(reserved);
                 }
 
                 if (availableQuantity.signum() < 0) {

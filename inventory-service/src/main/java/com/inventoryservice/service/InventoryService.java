@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.inventoryservice.dto.*;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
@@ -17,11 +18,6 @@ import com.inventoryservice.model.enums.InventoryTransactionType;
 
 import com.inventoryservice.client.ProductServiceClient;
 import com.inventoryservice.client.StoreServiceClient;
-
-import com.inventoryservice.dto.InventoryResponse;
-import com.inventoryservice.dto.ProductServiceResponse;
-import com.inventoryservice.dto.StockAdjustmentRequest;
-import com.inventoryservice.dto.StoreServiceResponse;
 
 import com.inventoryservice.model.InventoryTransaction;
 import com.inventoryservice.model.OutboxEvent;

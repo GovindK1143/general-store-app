@@ -1,5 +1,7 @@
+
 package com.inventoryservice.controller;
 
+import com.inventoryservice.dto.InventoryAvailabilityResponse;
 import com.inventoryservice.service.PosInventoryAvailabilityService;
 
 import lombok.RequiredArgsConstructor;
@@ -21,9 +23,7 @@ public class InternalPosInventoryAvailabilityController {
     @GetMapping("/stores/{storeId}/products/availability")
     public ResponseEntity<List<InventoryAvailabilityResponse>>
     getProductAvailability(
-
             @PathVariable Long storeId,
-
             @RequestParam List<Long> productIds) {
 
         return ResponseEntity.ok(

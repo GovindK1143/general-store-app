@@ -1,4 +1,3 @@
-
 package com.storeservice.repository;
 
 import java.util.List;
@@ -20,6 +19,8 @@ public interface StoreEmployeeRepository
             String employeeCode
     );
 
+    List<StoreEmployee> findAllByOrderByCreatedAtDesc();
+
     List<StoreEmployee> findByStore_IdOrderByCreatedAtDesc(
             Long storeId
     );
@@ -27,6 +28,11 @@ public interface StoreEmployeeRepository
     List<StoreEmployee> findByStore_IdAndEmploymentStatus(
             Long storeId,
             EmploymentStatus employmentStatus
+    );
+
+    Optional<StoreEmployee>
+    findTopByEmployeeCodeStartingWithOrderByEmployeeCodeDesc(
+            String prefix
     );
 
     boolean existsByUserId(Long userId);

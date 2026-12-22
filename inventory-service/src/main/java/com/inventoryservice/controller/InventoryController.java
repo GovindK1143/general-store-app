@@ -3,6 +3,7 @@ package com.inventoryservice.controller;
 
 import java.util.List;
 
+import com.inventoryservice.dto.InventoryAvailabilityResponse;
 import jakarta.validation.Valid;
 
 import com.inventoryservice.dto.InventoryResponse;
