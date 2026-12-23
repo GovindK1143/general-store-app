@@ -1,20 +1,20 @@
-
 package com.storeservice.controller;
 
 import java.util.List;
 
 import jakarta.validation.Valid;
 
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import com.storeservice.dto.StoreEmployeeRequest;
 import com.storeservice.dto.StoreEmployeeResponse;
 import com.storeservice.dto.StoreEmployeeUpdateRequest;
 import com.storeservice.dto.StoreEmployeeStatusRequest;
+import com.storeservice.security.StoreUserPrincipal;
 import com.storeservice.service.StoreEmployeeService;
 
 import lombok.RequiredArgsConstructor;
@@ -25,39 +25,54 @@ public class StoreEmployeeController {
 
     private final StoreEmployeeService employeeService;
 
-    // Assign employee to a store
+    @PostMapping("/stores/employees/super-admin/link-self")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<StoreEmployeeResponse> linkSuperAdminProfile(
+            Authentication authentication) {
+
+        StoreUserPrincipal principal =
+                (StoreUserPrincipal) authentication.getPrincipal();
+
+        return ResponseEntity.ok(
+                employeeService.linkSuperAdminProfile(
+                        principal.getEmployeeAccountId(),
+                        principal.getUsername()
+                )
+        );
+    }
+
+    @GetMapping("/stores/employees")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<List<StoreEmployeeResponse>> getAllEmployees() {
+
+        return ResponseEntity.ok(employeeService.getAllEmployees());
+    }
+
+    /**
+     * Creates an Employee Auth account and Store Employee profile.
+     */
     @PostMapping("/stores/{storeId}/employees")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<StoreEmployeeResponse> assignEmployee(
             @PathVariable Long storeId,
-            @Valid @RequestBody StoreEmployeeRequest request,
-            @RequestHeader(HttpHeaders.AUTHORIZATION)
-            String authorization) {
+            @Valid @RequestBody StoreEmployeeRequest request) {
 
         StoreEmployeeResponse response =
-                employeeService.assignEmployee(
-                        storeId,
-                        request,
-                        authorization
-                );
+                employeeService.assignEmployee(storeId, request);
 
-        return ResponseEntity
-                .status(HttpStatus.CREATED)
-                .body(response);
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
-    // Get all employees assigned to a store
     @GetMapping("/stores/{storeId}/employees")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<List<StoreEmployeeResponse>>
-    getEmployeesByStore(@PathVariable Long storeId) {
+    public ResponseEntity<List<StoreEmployeeResponse>> getEmployeesByStore(
+            @PathVariable Long storeId) {
 
         return ResponseEntity.ok(
                 employeeService.getEmployeesByStore(storeId)
         );
     }
 
-    // Get employee assignment by ID
     @GetMapping("/stores/employees/{employeeId}")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<StoreEmployeeResponse> getEmployeeById(
@@ -68,38 +83,25 @@ public class StoreEmployeeController {
         );
     }
 
-    // Update existing employee assignment
     @PutMapping("/stores/employees/{employeeId}")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<StoreEmployeeResponse> updateEmployee(
             @PathVariable Long employeeId,
-            @Valid @RequestBody StoreEmployeeUpdateRequest request,
-            @RequestHeader(HttpHeaders.AUTHORIZATION)
-            String authorization) {
+            @Valid @RequestBody StoreEmployeeUpdateRequest request) {
 
-        StoreEmployeeResponse response =
-                employeeService.updateEmployee(
-                        employeeId,
-                        request,
-                        authorization
-                );
-
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(
+                employeeService.updateEmployee(employeeId, request)
+        );
     }
 
-    // Change employee employment status
     @PatchMapping("/stores/employees/{employeeId}/status")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<StoreEmployeeResponse> updateEmploymentStatus(
             @PathVariable Long employeeId,
             @Valid @RequestBody StoreEmployeeStatusRequest request) {
 
-        StoreEmployeeResponse response =
-                employeeService.updateEmploymentStatus(
-                        employeeId,
-                        request
-                );
-
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(
+                employeeService.updateEmploymentStatus(employeeId, request)
+        );
     }
 }

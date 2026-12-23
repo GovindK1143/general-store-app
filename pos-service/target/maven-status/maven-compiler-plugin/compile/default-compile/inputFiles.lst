@@ -1,3 +1,16 @@
+D:\QuickMart\Backend\pos-service\src\main\java\com\posservice\client\InventoryServiceClient.java
+D:\QuickMart\Backend\pos-service\src\main\java\com\posservice\client\ProductServiceClient.java
+D:\QuickMart\Backend\pos-service\src\main\java\com\posservice\client\StoreServiceClient.java
+D:\QuickMart\Backend\pos-service\src\main\java\com\posservice\controller\PosContextController.java
+D:\QuickMart\Backend\pos-service\src\main\java\com\posservice\controller\PosProductController.java
+D:\QuickMart\Backend\pos-service\src\main\java\com\posservice\controller\PosProductStockController.java
+D:\QuickMart\Backend\pos-service\src\main\java\com\posservice\dto\InternalEmployeeAssignmentResponse.java
+D:\QuickMart\Backend\pos-service\src\main\java\com\posservice\dto\InternalStoreResponse.java
+D:\QuickMart\Backend\pos-service\src\main\java\com\posservice\dto\InventoryAvailabilityResponse.java
+D:\QuickMart\Backend\pos-service\src\main\java\com\posservice\dto\PosContextResponse.java
+D:\QuickMart\Backend\pos-service\src\main\java\com\posservice\dto\PosProductStockResponse.java
+D:\QuickMart\Backend\pos-service\src\main\java\com\posservice\dto\ProductCatalogResponse.java
+D:\QuickMart\Backend\pos-service\src\main\java\com\posservice\exception\GlobalExceptionHandler.java
 D:\QuickMart\Backend\pos-service\src\main\java\com\posservice\model\Invoice.java
 D:\QuickMart\Backend\pos-service\src\main\java\com\posservice\model\InvoiceItem.java
 D:\QuickMart\Backend\pos-service\src\main\java\com\posservice\model\PosOutboxEvent.java
@@ -15,3 +28,6 @@ D:\QuickMart\Backend\pos-service\src\main\java\com\posservice\security\JwtAuthFi
 D:\QuickMart\Backend\pos-service\src\main\java\com\posservice\security\JwtService.java
 D:\QuickMart\Backend\pos-service\src\main\java\com\posservice\security\PosUserPrincipal.java
 D:\QuickMart\Backend\pos-service\src\main\java\com\posservice\security\SecurityConfig.java
+D:\QuickMart\Backend\pos-service\src\main\java\com\posservice\service\PosProductCatalogService.java
+D:\QuickMart\Backend\pos-service\src\main\java\com\posservice\service\PosProductStockService.java
+D:\QuickMart\Backend\pos-service\src\main\java\com\posservice\service\PosStoreContextService.java

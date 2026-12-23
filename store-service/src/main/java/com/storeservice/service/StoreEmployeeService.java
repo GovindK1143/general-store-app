@@ -11,8 +11,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import com.storeservice.client.AuthUserClient;
-import com.storeservice.dto.AuthUserResponse;
+import com.storeservice.client.EmployeeAuthClient;
+import com.storeservice.dto.EmployeeAuthAccountCreateRequest;
+import com.storeservice.dto.EmployeeAuthAccountResponse;
 import com.storeservice.dto.InternalEmployeeAssignmentResponse;
 import com.storeservice.dto.StoreEmployeeRequest;
 import com.storeservice.dto.StoreEmployeeResponse;
@@ -46,130 +47,306 @@ public class StoreEmployeeService {
 
     private final StoreRepository storeRepository;
     private final StoreEmployeeRepository employeeRepository;
-    private final AuthUserClient authUserClient;
+    private final EmployeeAuthClient employeeAuthClient;
 
     /**
-     * Create an employee profile for a store.
-     * Employee code is generated automatically from store and designation.
+     * Creates an Employee Auth account and then creates or links
+     * the corresponding Store Employee operational profile.
+     *
+     * If the Store profile operation fails, the newly created
+     * Employee Auth account is deleted as compensation.
      */
     public StoreEmployeeResponse assignEmployee(
             Long storeId,
-            StoreEmployeeRequest request,
-            String authorization) {
+            StoreEmployeeRequest request) {
 
         Store store = storeRepository.findByIdForUpdate(storeId)
-                .orElseThrow(() ->
-                        new StoreNotFoundException(
-                                "Store not found with ID: " + storeId
-                        )
+                .orElseThrow(() -> new StoreNotFoundException(
+                        "Store not found with ID: " + storeId
+                ));
+
+        EmployeeDesignation designation = request.getDesignation();
+
+        String employeeRole = resolveEmployeeRole(designation);
+
+        StoreEmployee existingProfile = null;
+
+        if (request.getExistingEmployeeProfileId() != null) {
+
+            existingProfile = employeeRepository
+                    .findByIdForUpdate(request.getExistingEmployeeProfileId())
+                    .orElseThrow(() -> new StoreEmployeeNotFoundException(
+                            "Existing employee profile not found: "
+                                    + request.getExistingEmployeeProfileId()
+                    ));
+
+            validateExistingProfile(existingProfile, store, designation);
+
+        } else {
+
+            if (designation == EmployeeDesignation.SUPER_ADMIN) {
+                throw new IllegalArgumentException(
+                        "SUPER_ADMIN cannot be assigned to a store"
+                );
+            }
+        }
+
+        EmployeeAuthAccountResponse account =
+                createEmployeeAuthAccount(request, employeeRole);
+
+        if (account == null || account.employeeAccountId() == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY,
+                    "Employee Auth Service returned an invalid account response"
+            );
+        }
+
+        Long employeeAccountId = account.employeeAccountId();
+
+        try {
+
+            if (employeeRepository.existsByEmployeeAccountId(employeeAccountId)) {
+                throw new EmployeeAssignmentConflictException(
+                        "Employee Auth account is already linked to a Store profile"
+                );
+            }
+
+            StoreEmployee employee;
+
+            if (existingProfile != null) {
+
+                employee = existingProfile;
+                employee.setEmployeeAccountId(employeeAccountId);
+
+            } else {
+
+                String employeeCode = generateEmployeeCode(
+                        store,
+                        designation
                 );
 
-        Long userId = request.getUserId();
+                employee = new StoreEmployee();
 
-        if (employeeRepository.existsByUserId(userId)) {
-            throw new EmployeeAssignmentConflictException(
-                    "This user already has an employee profile"
+                // New employees do not have a customer user_id.
+                employee.setUserId(null);
+
+                employee.setEmployeeAccountId(employeeAccountId);
+                employee.setStore(store);
+                employee.setEmployeeCode(employeeCode);
+                employee.setDesignation(designation);
+                employee.setEmploymentStatus(EmploymentStatus.ACTIVE);
+
+                LocalDateTime joinedAt = request.getJoinedAt();
+
+                if (joinedAt == null) {
+                    joinedAt = LocalDateTime.now(
+                            ZoneId.of(store.getTimezone())
+                    );
+                }
+
+                employee.setJoinedAt(joinedAt);
+            }
+
+            StoreEmployee saved = employeeRepository.saveAndFlush(employee);
+
+            return toResponse(saved);
+
+        } catch (RuntimeException storeProfileException) {
+
+            compensateEmployeeAuthAccount(
+                    employeeAccountId,
+                    storeProfileException
             );
+
+            throw storeProfileException;
         }
-
-        AuthUserResponse authUser = verifyAuthUser(
-                userId,
-                authorization
-        );
-
-        validateRoleAndDesignation(
-                authUser.role(),
-                request.getDesignation()
-        );
-
-        String employeeCode = generateEmployeeCode(
-                store,
-                request.getDesignation()
-        );
-
-        StoreEmployee employee = new StoreEmployee();
-
-        employee.setUserId(authUser.userId());
-        employee.setStore(store);
-        employee.setEmployeeCode(employeeCode);
-        employee.setDesignation(request.getDesignation());
-        employee.setEmploymentStatus(EmploymentStatus.ACTIVE);
-
-        LocalDateTime joinedAt = request.getJoinedAt();
-
-        if (joinedAt == null) {
-            joinedAt = LocalDateTime.now(
-                    ZoneId.of(store.getTimezone())
-            );
-        }
-
-        employee.setJoinedAt(joinedAt);
-
-        return toResponse(employeeRepository.save(employee));
     }
 
-    /**
-     * Create the global Super Admin employee profile.
-     * The ADMIN login account already exists in users_db.users.
-     */
-    public StoreEmployeeResponse createSuperAdminProfile(
-            Long userId,
-            String authorization) {
+    private EmployeeAuthAccountResponse createEmployeeAuthAccount(
+            StoreEmployeeRequest request,
+            String employeeRole) {
 
-        if (employeeRepository.existsByUserId(userId)) {
+        try {
+
+            EmployeeAuthAccountCreateRequest accountRequest =
+                    new EmployeeAuthAccountCreateRequest(
+                            request.getName().trim(),
+                            request.getEmail().trim().toLowerCase(Locale.ROOT),
+                            request.getTemporaryPassword(),
+                            employeeRole
+                    );
+
+            return employeeAuthClient.createEmployeeAccount(accountRequest);
+
+        } catch (FeignException.Conflict exception) {
+
             throw new EmployeeAssignmentConflictException(
-                    "This user already has an employee profile"
+                    "An Employee Auth account already exists with this email"
             );
-        }
 
-        if (employeeRepository.existsByEmployeeCodeIgnoreCase(
-                SUPER_ADMIN_CODE)) {
+        } catch (FeignException.BadRequest exception) {
 
-            throw new EmployeeAssignmentConflictException(
-                    "Super Admin employee profile already exists"
-            );
-        }
-
-        AuthUserResponse authUser = verifyAuthUser(
-                userId,
-                authorization
-        );
-
-        if (!"ADMIN".equals(authUser.role())) {
             throw new IllegalArgumentException(
-                    "Only an ADMIN account can receive the SUPER_ADMIN profile"
+                    "Employee Auth rejected the account details"
+            );
+
+        } catch (FeignException.Unauthorized
+                 | FeignException.Forbidden exception) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY,
+                    "Store Service was rejected by Employee Auth Service"
+            );
+
+        } catch (FeignException exception) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY,
+                    "Unable to create employee account in Employee Auth Service"
+            );
+        }
+    }
+
+    private void compensateEmployeeAuthAccount(
+            Long employeeAccountId,
+            RuntimeException originalException) {
+
+        try {
+
+            employeeAuthClient.deleteEmployeeAccount(employeeAccountId);
+
+        } catch (Exception compensationException) {
+
+            /*
+             * Do not hide the original Store DB failure.
+             * The account ID is included so the orphaned account
+             * can be reconciled manually.
+             */
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY,
+                    "Store profile creation failed and Employee Auth "
+                            + "compensation also failed. Reconciliation required "
+                            + "for employeeAccountId=" + employeeAccountId,
+                    originalException
+            );
+        }
+    }
+
+    private void validateExistingProfile(
+            StoreEmployee profile,
+            Store store,
+            EmployeeDesignation requestedDesignation) {
+
+        if (profile.getDesignation() == EmployeeDesignation.SUPER_ADMIN) {
+            throw new EmployeeAssignmentConflictException(
+                    "The Super Admin profile cannot be used for store employee provisioning"
             );
         }
 
-        StoreEmployee employee = new StoreEmployee();
+        if (profile.getEmployeeAccountId() != null) {
+            throw new EmployeeAssignmentConflictException(
+                    "This employee profile is already linked to an Employee Auth account"
+            );
+        }
 
-        employee.setUserId(userId);
-        employee.setStore(null);
-        employee.setEmployeeCode(SUPER_ADMIN_CODE);
-        employee.setDesignation(EmployeeDesignation.SUPER_ADMIN);
-        employee.setEmploymentStatus(EmploymentStatus.ACTIVE);
-        employee.setJoinedAt(LocalDateTime.now(
-                ZoneId.of("Asia/Kolkata")
-        ));
+        if (profile.getStore() == null
+                || !profile.getStore().getId().equals(store.getId())) {
 
-        return toResponse(employeeRepository.save(employee));
+            throw new EmployeeAssignmentConflictException(
+                    "The selected existing employee profile belongs to another store"
+            );
+        }
+
+        if (profile.getDesignation() != requestedDesignation) {
+            throw new EmployeeAssignmentConflictException(
+                    "Requested designation does not match the existing employee profile"
+            );
+        }
+    }
+
+    private String resolveEmployeeRole(EmployeeDesignation designation) {
+
+        if (designation == null) {
+            throw new IllegalArgumentException("Employee designation is required");
+        }
+
+        return switch (designation) {
+
+            case STORE_MANAGER -> "STORE_MANAGER";
+
+            case CASHIER, STOCK_CLERK, OTHER -> "STORE_EMPLOYEE";
+
+            case SUPER_ADMIN -> throw new IllegalArgumentException(
+                    "SUPER_ADMIN cannot be provisioned through store employee creation"
+            );
+        };
     }
 
     /**
-     * Update an employee's store or designation.
-     * A new code is generated if either changes.
+     * Links the authenticated Employee Auth ADMIN to the
+     * pre-provisioned ADM-001 profile.
+     */
+    public StoreEmployeeResponse linkSuperAdminProfile(
+            Long employeeAccountId,
+            String email) {
+
+        if (employeeAccountId == null || employeeAccountId <= 0
+                || email == null || email.isBlank()) {
+            throw new IllegalArgumentException(
+                    "Authenticated employee identity is invalid"
+            );
+        }
+
+        StoreEmployee profile = employeeRepository
+                .findByEmployeeCodeIgnoreCaseForUpdate(SUPER_ADMIN_CODE)
+                .orElseThrow(() -> new StoreEmployeeNotFoundException(
+                        "Pre-provisioned Super Admin profile ADM-001 was not found"
+                ));
+
+        if (profile.getDesignation() != EmployeeDesignation.SUPER_ADMIN
+                || profile.getStore() != null
+                || profile.getEmploymentStatus() != EmploymentStatus.ACTIVE) {
+
+            throw new EmployeeAssignmentConflictException(
+                    "ADM-001 is not an active global Super Admin profile"
+            );
+        }
+
+        if (profile.getEmployeeAccountId() != null
+                && !profile.getEmployeeAccountId().equals(employeeAccountId)) {
+
+            throw new EmployeeAssignmentConflictException(
+                    "ADM-001 is already linked to another Employee Auth account"
+            );
+        }
+
+        StoreEmployee existing = employeeRepository
+                .findByEmployeeAccountId(employeeAccountId)
+                .orElse(null);
+
+        if (existing != null && !existing.getId().equals(profile.getId())) {
+            throw new EmployeeAssignmentConflictException(
+                    "This Employee Auth account is already linked to another Store profile"
+            );
+        }
+
+        profile.setEmployeeAccountId(employeeAccountId);
+
+        return toResponse(employeeRepository.save(profile));
+    }
+
+    /**
+     * Updates store/designation without using the old Customer Auth service.
+     * The Employee Auth role cannot be changed through this operation.
      */
     public StoreEmployeeResponse updateEmployee(
             Long employeeId,
-            StoreEmployeeUpdateRequest request,
-            String authorization) {
+            StoreEmployeeUpdateRequest request) {
 
-        StoreEmployee employee = employeeRepository.findById(employeeId)
-                .orElseThrow(() ->
-                        new StoreEmployeeNotFoundException(
-                                "Employee profile not found: " + employeeId
-                        )
-                );
+        StoreEmployee employee = employeeRepository.findByIdForUpdate(employeeId)
+                .orElseThrow(() -> new StoreEmployeeNotFoundException(
+                        "Employee profile not found: " + employeeId
+                ));
 
         if (employee.getDesignation() == EmployeeDesignation.SUPER_ADMIN) {
             throw new IllegalArgumentException(
@@ -177,23 +354,26 @@ public class StoreEmployeeService {
             );
         }
 
-        Store store = storeRepository.findByIdForUpdate(
-                        request.getStoreId())
-                .orElseThrow(() ->
-                        new StoreNotFoundException(
-                                "Store not found with ID: " + request.getStoreId()
-                        )
-                );
+        if (employee.getEmployeeAccountId() == null) {
+            throw new EmployeeAssignmentConflictException(
+                    "Employee profile is not linked to an Employee Auth account"
+            );
+        }
 
-        AuthUserResponse authUser = verifyAuthUser(
-                employee.getUserId(),
-                authorization
-        );
+        String existingRole = resolveEmployeeRole(employee.getDesignation());
+        String requestedRole = resolveEmployeeRole(request.getDesignation());
 
-        validateRoleAndDesignation(
-                authUser.role(),
-                request.getDesignation()
-        );
+        if (!existingRole.equals(requestedRole)) {
+            throw new IllegalArgumentException(
+                    "Changing between STORE_MANAGER and STORE_EMPLOYEE roles "
+                            + "requires an Employee Auth role update"
+            );
+        }
+
+        Store store = storeRepository.findByIdForUpdate(request.getStoreId())
+                .orElseThrow(() -> new StoreNotFoundException(
+                        "Store not found with ID: " + request.getStoreId()
+                ));
 
         boolean assignmentChanged =
                 employee.getStore() == null
@@ -216,12 +396,10 @@ public class StoreEmployeeService {
             Long employeeId,
             StoreEmployeeStatusRequest request) {
 
-        StoreEmployee employee = employeeRepository.findById(employeeId)
-                .orElseThrow(() ->
-                        new StoreEmployeeNotFoundException(
-                                "Employee profile not found: " + employeeId
-                        )
-                );
+        StoreEmployee employee = employeeRepository.findByIdForUpdate(employeeId)
+                .orElseThrow(() -> new StoreEmployeeNotFoundException(
+                        "Employee profile not found: " + employeeId
+                ));
 
         employee.setEmploymentStatus(request.getStatus());
 
@@ -231,16 +409,14 @@ public class StoreEmployeeService {
     @Transactional(readOnly = true)
     public List<StoreEmployeeResponse> getAllEmployees() {
 
-        return employeeRepository
-                .findAllByOrderByCreatedAtDesc()
+        return employeeRepository.findAllByOrderByCreatedAtDesc()
                 .stream()
                 .map(this::toResponse)
                 .toList();
     }
 
     @Transactional(readOnly = true)
-    public List<StoreEmployeeResponse> getEmployeesByStore(
-            Long storeId) {
+    public List<StoreEmployeeResponse> getEmployeesByStore(Long storeId) {
 
         if (!storeRepository.existsById(storeId)) {
             throw new StoreNotFoundException(
@@ -258,26 +434,14 @@ public class StoreEmployeeService {
     @Transactional(readOnly = true)
     public StoreEmployeeResponse getEmployeeById(Long employeeId) {
 
-        StoreEmployee employee = employeeRepository
-                .findById(employeeId)
-                .orElseThrow(() ->
-                        new StoreEmployeeNotFoundException(
-                                "Employee profile not found: " + employeeId
-                        )
-                );
+        StoreEmployee employee = employeeRepository.findById(employeeId)
+                .orElseThrow(() -> new StoreEmployeeNotFoundException(
+                        "Employee profile not found: " + employeeId
+                ));
 
         return toResponse(employee);
     }
 
-    /**
-     * Code format:
-     * M-CPP-001 = Cheepurupalli Manager
-     * C-CPP-001 = Cheepurupalli Cashier
-     * M-VZM-001 = Vizianagaram Manager
-     * C-RAJ-001 = Rajam Cashier
-     *
-     * The store row is pessimistically locked before this method is called.
-     */
     private String generateEmployeeCode(
             Store store,
             EmployeeDesignation designation) {
@@ -306,9 +470,7 @@ public class StoreEmployeeService {
         String prefix = rolePrefix + "-" + storePrefix + "-";
 
         int nextNumber = employeeRepository
-                .findTopByEmployeeCodeStartingWithOrderByEmployeeCodeDesc(
-                        prefix
-                )
+                .findTopByEmployeeCodeStartingWithOrderByEmployeeCodeDesc(prefix)
                 .map(existing -> {
                     String suffix = existing.getEmployeeCode()
                             .substring(prefix.length());
@@ -334,93 +496,14 @@ public class StoreEmployeeService {
         return prefix + String.format("%03d", nextNumber);
     }
 
-    private AuthUserResponse verifyAuthUser(
-            Long userId,
-            String authorization) {
-
-        try {
-            AuthUserResponse user =
-                    authUserClient.getUserByIdForAdmin(
-                            userId,
-                            authorization
-                    );
-
-            if (user == null
-                    || user.userId() == null
-                    || !userId.equals(user.userId())
-                    || user.role() == null) {
-
-                throw new IllegalArgumentException(
-                        "Auth Service returned an invalid user response"
-                );
-            }
-
-            return user;
-
-        } catch (FeignException.NotFound exception) {
-            throw new StoreEmployeeNotFoundException(
-                    "Auth Service user account not found: " + userId
-            );
-
-        } catch (FeignException.Unauthorized exception) {
-            throw new ResponseStatusException(
-                    HttpStatus.UNAUTHORIZED,
-                    "Auth Service rejected the authentication token"
-            );
-
-        } catch (FeignException.Forbidden exception) {
-            throw new ResponseStatusException(
-                    HttpStatus.FORBIDDEN,
-                    "ADMIN authorization is required to verify employee accounts"
-            );
-
-        } catch (FeignException exception) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_GATEWAY,
-                    "Unable to verify employee account with Auth Service"
-            );
-        }
-    }
-
-    private void validateRoleAndDesignation(
-            String role,
-            EmployeeDesignation designation) {
-
-        if (role == null || designation == null) {
-            throw new IllegalArgumentException(
-                    "Employee role and designation are required"
-            );
-        }
-
-        boolean valid = switch (role) {
-            case "STORE_MANAGER" ->
-                    designation == EmployeeDesignation.STORE_MANAGER;
-
-            case "STORE_EMPLOYEE" ->
-                    designation == EmployeeDesignation.CASHIER
-                            || designation == EmployeeDesignation.STOCK_CLERK
-                            || designation == EmployeeDesignation.OTHER;
-
-            default -> false;
-        };
-
-        if (!valid) {
-            throw new IllegalArgumentException(
-                    "Auth role " + role
-                            + " is not compatible with designation "
-                            + designation
-            );
-        }
-    }
-
-    private StoreEmployeeResponse toResponse(
-            StoreEmployee employee) {
+    private StoreEmployeeResponse toResponse(StoreEmployee employee) {
 
         Store store = employee.getStore();
 
         return new StoreEmployeeResponse(
                 employee.getId(),
                 employee.getUserId(),
+                employee.getEmployeeAccountId(),
                 store == null ? null : store.getId(),
                 store == null ? null : store.getStoreCode(),
                 store == null ? null : store.getStoreName(),
@@ -433,6 +516,40 @@ public class StoreEmployeeService {
         );
     }
 
+    @Transactional(readOnly = true)
+    public InternalEmployeeAssignmentResponse getActiveAssignmentByEmployeeAccountId(
+            Long employeeAccountId) {
+
+        StoreEmployee employee = employeeRepository
+                .findByEmployeeAccountId(employeeAccountId)
+                .filter(e -> e.getEmploymentStatus() == EmploymentStatus.ACTIVE)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "No active store assignment found for employee account"
+                ));
+
+        if (employee.getStore() == null
+                || employee.getDesignation() == EmployeeDesignation.SUPER_ADMIN) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "This employee does not have a store assignment"
+            );
+        }
+
+        return new InternalEmployeeAssignmentResponse(
+                employee.getUserId(),
+                employee.getEmployeeAccountId(),
+                employee.getStore().getId(),
+                employee.getDesignation().name(),
+                employee.getEmploymentStatus().name()
+        );
+    }
+
+    /**
+     * Legacy endpoint retained for existing integrations.
+     * New employee accounts should use the employeeAccountId endpoint.
+     */
     @Transactional(readOnly = true)
     public InternalEmployeeAssignmentResponse getActiveAssignmentByUserId(
             Long userId) {
@@ -455,6 +572,7 @@ public class StoreEmployeeService {
 
         return new InternalEmployeeAssignmentResponse(
                 employee.getUserId(),
+                employee.getEmployeeAccountId(),
                 employee.getStore().getId(),
                 employee.getDesignation().name(),
                 employee.getEmploymentStatus().name()

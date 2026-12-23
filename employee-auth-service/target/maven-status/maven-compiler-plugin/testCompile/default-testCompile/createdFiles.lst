@@ -1,5 +1,0 @@
-com\employeeauth\security\EmployeeJwtServiceTests.class
-com\employeeauth\EmployeeAuthServiceApplicationTests.class
-com\employeeauth\service\EmployeeAuthServiceTests.class
-com\employeeauth\service\EmployeeAuthTransactionTests.class
-com\employeeauth\repository\EmployeeAuthRepositoryTests.class

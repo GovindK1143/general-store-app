@@ -32,6 +32,10 @@ import lombok.Setter;
                         columnNames = "user_id"
                 ),
                 @UniqueConstraint(
+                        name = "uk_store_employees_employee_account",
+                        columnNames = "employee_account_id"
+                ),
+                @UniqueConstraint(
                         name = "uk_store_employees_code",
                         columnNames = "employee_code"
                 )
@@ -47,11 +51,15 @@ public class StoreEmployee {
     private Long id;
 
     /*
-     * Logical reference to users_db.users.id.
+     * Legacy logical reference to users_db.users.id. Preserved during migration.
      * Employee profile ID is independent of User ID.
      */
-    @Column(name = "user_id", nullable = false)
+    @Column(name = "user_id", nullable = true)
     private Long userId;
+
+    /** Logical reference to employee_auth_db.employee_accounts.id. */
+    @Column(name = "employee_account_id")
+    private Long employeeAccountId;
 
     /*
      * NULL only for the global Super Admin profile.

@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import com.employeeauth.model.EmployeeAccount;
 
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.Jws;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.SignatureAlgorithm;
 import io.jsonwebtoken.security.Keys;
@@ -90,13 +91,19 @@ public class EmployeeJwtService {
 
     public Claims parseAndValidate(String token) {
 
-        return Jwts.parserBuilder()
+        Jws<Claims> parsed = Jwts.parserBuilder()
                 .setSigningKey(signingKey)
                 .requireIssuer(issuer)
                 .requireAudience(audience)
                 .build()
-                .parseClaimsJws(token)
-                .getBody();
+                .parseClaimsJws(token);
+
+        if (!SignatureAlgorithm.HS256.getValue().equals(
+                parsed.getHeader().getAlgorithm())) {
+            throw new IllegalArgumentException("Only HS256 employee JWTs are accepted");
+        }
+
+        return parsed.getBody();
     }
 
     public long getExpirationSeconds() {

@@ -91,4 +91,9 @@ public interface StoreInventoryRepository
             @Param("productId") Long productId,
             @Param("lowStockThreshold") BigDecimal lowStockThreshold
     );
+
+    List<StoreInventory> findByStoreIdAndProductIdIn(
+            Long storeId,
+            Collection<Long> productIds
+    );
 }

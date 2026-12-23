@@ -6,19 +6,30 @@ import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.Locale;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import com.employeeauth.dto.EmployeeLoginResponse;
+import com.employeeauth.dto.InternalEmployeeAccountCreateRequest;
+import com.employeeauth.dto.InternalEmployeeAccountResponse;
+
 import com.employeeauth.exception.InvalidEmployeeCredentialsException;
+
 import com.employeeauth.model.EmployeeAccount;
 import com.employeeauth.model.EmployeeAccountStatus;
+import com.employeeauth.model.EmployeeRole;
 import com.employeeauth.model.EmployeeRefreshToken;
+
 import com.employeeauth.repository.EmployeeAccountRepository;
 import com.employeeauth.repository.EmployeeRefreshTokenRepository;
+
 import com.employeeauth.security.EmployeeJwtService;
 
 @Service
@@ -51,6 +62,100 @@ public class EmployeeAuthService {
         this.refreshExpirationSeconds = refreshExpirationSeconds;
     }
 
+    /*
+     * INTERNAL EMPLOYEE ACCOUNT PROVISIONING
+     *
+     * Called by Store Service using the internal service key.
+     */
+    @Transactional
+    public InternalEmployeeAccountResponse createInternalAccount(
+            InternalEmployeeAccountCreateRequest request) {
+
+        if (request.role() == EmployeeRole.ADMIN) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "ADMIN accounts cannot be created through employee provisioning"
+            );
+        }
+
+        String normalizedEmail = request.email()
+                .trim()
+                .toLowerCase(Locale.ROOT);
+
+        if (accountRepository.existsByEmailIgnoreCase(normalizedEmail)) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Employee email already exists"
+            );
+        }
+
+        EmployeeAccount account = new EmployeeAccount();
+
+        account.setName(request.name().trim());
+        account.setEmail(normalizedEmail);
+
+        // Never store the temporary password as plain text.
+        account.setPassword(
+                passwordEncoder.encode(request.password())
+        );
+
+        account.setRole(request.role());
+        account.setAccountStatus(EmployeeAccountStatus.ACTIVE);
+
+        try {
+            EmployeeAccount saved =
+                    accountRepository.saveAndFlush(account);
+
+            return new InternalEmployeeAccountResponse(
+                    saved.getId(),
+                    saved.getName(),
+                    saved.getEmail(),
+                    saved.getRole().name(),
+                    saved.getAccountStatus().name()
+            );
+
+        } catch (DataIntegrityViolationException exception) {
+
+            // Also handles concurrent requests for the same email.
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Employee email already exists"
+            );
+        }
+    }
+
+    /*
+     * COMPENSATION DELETE
+     *
+     * Store Service calls this only if profile creation fails
+     * after the Employee Auth account has been created.
+     */
+    @Transactional
+    public void deleteInternalAccount(Long employeeAccountId) {
+
+        EmployeeAccount account = accountRepository
+                .findById(employeeAccountId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Employee account not found"
+                ));
+
+        if (account.getRole() == EmployeeRole.ADMIN) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "ADMIN account cannot be deleted through provisioning compensation"
+            );
+        }
+
+        refreshTokenRepository
+                .deleteAllByEmployeeAccountId(employeeAccountId);
+
+        accountRepository.delete(account);
+    }
+
+    /*
+     * EMPLOYEE LOGIN
+     */
     @Transactional
     public EmployeeLoginResponse login(
             String email,
@@ -62,9 +167,7 @@ public class EmployeeAuthService {
                         InvalidEmployeeCredentialsException::new
                 );
 
-        if (account.getAccountStatus() !=
-                EmployeeAccountStatus.ACTIVE) {
-
+        if (account.getAccountStatus() != EmployeeAccountStatus.ACTIVE) {
             throw new InvalidEmployeeCredentialsException();
         }
 
@@ -78,6 +181,9 @@ public class EmployeeAuthService {
         return createTokenResponse(account);
     }
 
+    /*
+     * REFRESH TOKEN ROTATION
+     */
     @Transactional(
             noRollbackFor = InvalidEmployeeCredentialsException.class
     )
@@ -92,9 +198,7 @@ public class EmployeeAuthService {
                                 InvalidEmployeeCredentialsException::new
                         );
 
-        if (storedToken.isRevoked() ||
-                storedToken.isExpired()) {
-
+        if (storedToken.isRevoked() || storedToken.isExpired()) {
             throw new InvalidEmployeeCredentialsException();
         }
 
@@ -104,20 +208,22 @@ public class EmployeeAuthService {
                         InvalidEmployeeCredentialsException::new
                 );
 
-        if (account.getAccountStatus() !=
-                EmployeeAccountStatus.ACTIVE) {
+        if (account.getAccountStatus() != EmployeeAccountStatus.ACTIVE) {
 
             storedToken.setRevokedAt(LocalDateTime.now());
 
             throw new InvalidEmployeeCredentialsException();
         }
 
-        // Revoke the existing token before creating its replacement.
+        // Revoke the existing refresh token before issuing another.
         storedToken.setRevokedAt(LocalDateTime.now());
 
         return createTokenResponse(account);
     }
 
+    /*
+     * LOGOUT
+     */
     @Transactional
     public void logout(String rawRefreshToken) {
 
@@ -133,6 +239,9 @@ public class EmployeeAuthService {
                 });
     }
 
+    /*
+     * ACCESS TOKEN + REFRESH TOKEN RESPONSE
+     */
     private EmployeeLoginResponse createTokenResponse(
             EmployeeAccount account) {
 
@@ -173,6 +282,9 @@ public class EmployeeAuthService {
         );
     }
 
+    /*
+     * GENERATE RANDOM REFRESH TOKEN
+     */
     private String generateRefreshToken() {
 
         byte[] bytes = new byte[64];
@@ -184,6 +296,9 @@ public class EmployeeAuthService {
                 .encodeToString(bytes);
     }
 
+    /*
+     * STORE ONLY SHA-256 HASH OF REFRESH TOKEN
+     */
     private String hashToken(String token) {
 
         try {

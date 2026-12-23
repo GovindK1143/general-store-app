@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.TreeMap;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.inventoryservice.dto.*;
@@ -28,6 +29,10 @@ import com.inventoryservice.model.enums.OutboxPublishStatus;
 import com.inventoryservice.repository.InventoryTransactionRepository;
 import com.inventoryservice.repository.OutboxEventRepository;
 import com.inventoryservice.repository.StoreInventoryRepository;
+
+import com.inventoryservice.dto.PosStockBatchSaleRequest;
+import com.inventoryservice.dto.PosStockBatchSaleResponse;
+import com.inventoryservice.dto.PosStockSaleItemRequest;
 
 import feign.FeignException;
 
@@ -762,5 +767,290 @@ public class InventoryService {
         event.setRetryCount(0);
 
         outboxEventRepository.save(event);
+    }
+
+    public PosStockBatchSaleResponse deductPosSaleStockBatch(
+            Long storeId,
+            Long posTransactionId,
+            String idempotencyKey,
+            PosStockBatchSaleRequest request) {
+
+        if (storeId == null || storeId <= 0
+                || posTransactionId == null || posTransactionId <= 0
+                || idempotencyKey == null
+                || idempotencyKey.isBlank()
+                || idempotencyKey.length() > 120
+                || request == null
+                || request.employeeAccountId() == null
+                || request.items() == null
+                || request.items().isEmpty()) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Invalid POS batch stock deduction request"
+            );
+        }
+
+        Map<Long, BigDecimal> quantities = new java.util.TreeMap<>();
+
+        for (PosStockSaleItemRequest item : request.items()) {
+
+            if (item.productId() == null
+                    || item.productId() <= 0
+                    || item.quantity() == null
+                    || item.quantity().signum() <= 0) {
+
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Invalid POS sale item"
+                );
+            }
+
+            quantities.merge(
+                    item.productId(),
+                    item.quantity(),
+                    BigDecimal::add
+            );
+        }
+
+        if (quantities.size() != request.items().size()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Duplicate product IDs must be combined before deduction"
+            );
+        }
+
+        // Verify idempotency before calling Store Service.
+        Map<Long, InventoryTransaction> previousTransactions =
+                new LinkedHashMap<>();
+
+        boolean anyExisting = false;
+        boolean allExisting = true;
+
+        for (Map.Entry<Long, BigDecimal> entry : quantities.entrySet()) {
+
+            String itemKey = idempotencyKey + ":" + entry.getKey();
+
+            var previous =
+                    transactionRepository.findByIdempotencyKey(itemKey);
+
+            if (previous.isPresent()) {
+
+                anyExisting = true;
+
+                InventoryTransaction transaction = previous.get();
+
+                boolean same =
+                        storeId.equals(transaction.getStoreId())
+                                && entry.getKey().equals(transaction.getProductId())
+                                && transaction.getTransactionType()
+                                == InventoryTransactionType.POS_SALE
+                                && transaction.getQuantityDelta()
+                                .compareTo(entry.getValue().negate()) == 0
+                                && posTransactionId.equals(transaction.getReferenceId())
+                                && request.employeeAccountId().equals(
+                                transaction.getActorEmployeeAccountId());
+
+                if (!same) {
+                    throw new IdempotencyConflictException(
+                            "POS idempotency key was reused for a different sale"
+                    );
+                }
+
+                previousTransactions.put(entry.getKey(), transaction);
+
+            } else {
+                allExisting = false;
+            }
+        }
+
+        if (anyExisting && !allExisting) {
+            throw new IdempotencyConflictException(
+                    "Partial POS inventory deduction detected; manual reconciliation required"
+            );
+        }
+
+        if (allExisting) {
+
+            List<InventoryResponse> existingInventory =
+                    quantities.keySet().stream()
+                            .map(productId -> getCurrentInventory(
+                                    storeId,
+                                    productId
+                            ))
+                            .toList();
+
+            return new PosStockBatchSaleResponse(
+                    storeId,
+                    posTransactionId,
+                    "ALREADY_DEDUCTED",
+                    existingInventory
+            );
+        }
+
+        // Verify active store using the dedicated POS service key.
+        try {
+
+            StoreServiceResponse store =
+                    storeServiceClient.getStoreByIdForPos(
+                            storeId,
+                            posServiceKey
+                    );
+
+            if (store == null
+                    || store.id() == null
+                    || !storeId.equals(store.id())
+                    || !"ACTIVE".equalsIgnoreCase(store.status())) {
+
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "POS sales are not allowed for this store"
+                );
+            }
+
+        } catch (FeignException.NotFound ex) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "Store not found"
+            );
+
+        } catch (FeignException.Unauthorized
+                 | FeignException.Forbidden ex) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY,
+                    "Store Service rejected POS authentication"
+            );
+
+        } catch (FeignException ex) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY,
+                    "Unable to verify store with Store Service"
+            );
+        }
+
+        // Initialize missing rows in deterministic product-ID order.
+        for (Long productId : quantities.keySet()) {
+            inventoryRepository.insertIfAbsent(
+                    storeId,
+                    productId,
+                    BigDecimal.ZERO
+            );
+        }
+
+        // Lock every inventory row in product-ID order.
+        List<StoreInventory> lockedInventory =
+                inventoryRepository.findAllByStoreIdAndProductIdsForUpdate(
+                        storeId,
+                        quantities.keySet()
+                );
+
+        if (lockedInventory.size() != quantities.size()) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Unable to lock all inventory records"
+            );
+        }
+
+        Map<Long, StoreInventory> inventoryByProduct =
+                lockedInventory.stream().collect(
+                        java.util.stream.Collectors.toMap(
+                                StoreInventory::getProductId,
+                                inventory -> inventory
+                        )
+                );
+
+        // Validate every item before changing any stock.
+        for (Map.Entry<Long, BigDecimal> entry : quantities.entrySet()) {
+
+            StoreInventory inventory =
+                    inventoryByProduct.get(entry.getKey());
+
+            BigDecimal available =
+                    inventory.getOnHandQuantity()
+                            .subtract(inventory.getReservedQuantity());
+
+            if (available.compareTo(entry.getValue()) < 0) {
+
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "Insufficient stock for product "
+                                + entry.getKey()
+                                + ". Available: "
+                                + available
+                );
+            }
+        }
+
+        List<InventoryResponse> results = new java.util.ArrayList<>();
+
+        // All records are locked and validated.
+        // Any exception below rolls back the entire transaction.
+        for (Map.Entry<Long, BigDecimal> entry : quantities.entrySet()) {
+
+            Long productId = entry.getKey();
+            BigDecimal quantity = entry.getValue();
+
+            StoreInventory inventory =
+                    inventoryByProduct.get(productId);
+
+            BigDecimal onHandBefore =
+                    inventory.getOnHandQuantity();
+
+            BigDecimal reservedBefore =
+                    inventory.getReservedQuantity();
+
+            BigDecimal onHandAfter =
+                    onHandBefore.subtract(quantity);
+
+            inventory.setOnHandQuantity(onHandAfter);
+
+            inventoryRepository.saveAndFlush(inventory);
+
+            entityManager.refresh(inventory);
+
+            InventoryTransaction transaction =
+                    new InventoryTransaction();
+
+            transaction.setStoreId(storeId);
+            transaction.setProductId(productId);
+            transaction.setTransactionType(
+                    InventoryTransactionType.POS_SALE
+            );
+            transaction.setQuantityDelta(quantity.negate());
+            transaction.setOnHandBefore(onHandBefore);
+            transaction.setOnHandAfter(onHandAfter);
+            transaction.setReservedBefore(reservedBefore);
+            transaction.setReservedAfter(reservedBefore);
+            transaction.setReferenceType("POS_SALE");
+            transaction.setReferenceId(posTransactionId);
+
+            transaction.setActorEmployeeAccountId(
+                    request.employeeAccountId()
+            );
+
+            transaction.setReason(
+                    "POS sale " + posTransactionId
+            );
+
+            transaction.setIdempotencyKey(
+                    idempotencyKey + ":" + productId
+            );
+
+            transactionRepository.saveAndFlush(transaction);
+
+            createOutboxEvent(inventory, transaction);
+
+            results.add(toInventoryResponse(inventory));
+        }
+
+        return new PosStockBatchSaleResponse(
+                storeId,
+                posTransactionId,
+                "DEDUCTED",
+                results
+        );
     }
 }

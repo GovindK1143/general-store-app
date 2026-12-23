@@ -9,18 +9,22 @@ import org.springframework.security.core.userdetails.UserDetails;
 
 public class PosUserPrincipal implements UserDetails {
 
-    private final Long userId;
+    private final Long employeeAccountId;
     private final String email;
     private final String role;
 
-    public PosUserPrincipal(Long userId, String email, String role) {
-        this.userId = userId;
+    public PosUserPrincipal(
+            Long employeeAccountId,
+            String email,
+            String role) {
+
+        this.employeeAccountId = employeeAccountId;
         this.email = email;
         this.role = role;
     }
 
-    public Long getUserId() {
-        return userId;
+    public Long getEmployeeAccountId() {
+        return employeeAccountId;
     }
 
     public String getRole() {
@@ -29,7 +33,9 @@ public class PosUserPrincipal implements UserDetails {
 
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
-        return List.of(new SimpleGrantedAuthority("ROLE_" + role));
+        return List.of(
+                new SimpleGrantedAuthority("ROLE_" + role)
+        );
     }
 
     @Override

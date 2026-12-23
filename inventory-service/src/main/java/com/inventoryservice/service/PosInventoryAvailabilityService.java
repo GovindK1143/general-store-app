@@ -44,7 +44,10 @@ public class PosInventoryAvailabilityService {
         verifyActiveStore(storeId);
 
         List<StoreInventory> storeInventory =
-                inventoryRepository.findByStoreIdOrderByProductIdAsc(storeId);
+                inventoryRepository.findByStoreIdAndProductIdIn(
+                        storeId,
+                        productIds
+                );
 
         Map<Long, StoreInventory> inventoryByProductId =
                 storeInventory.stream()
@@ -67,20 +70,17 @@ public class PosInventoryAvailabilityService {
 
             if (inventory != null) {
 
-                availableQuantity = inventory.getAvailableQuantity();
+                BigDecimal onHand =
+                        inventory.getOnHandQuantity() == null
+                                ? BigDecimal.ZERO
+                                : inventory.getOnHandQuantity();
 
-                if (availableQuantity == null) {
+                BigDecimal reserved =
+                        inventory.getReservedQuantity() == null
+                                ? BigDecimal.ZERO
+                                : inventory.getReservedQuantity();
 
-                    BigDecimal onHand = inventory.getOnHandQuantity() == null
-                            ? BigDecimal.ZERO
-                            : inventory.getOnHandQuantity();
-
-                    BigDecimal reserved = inventory.getReservedQuantity() == null
-                            ? BigDecimal.ZERO
-                            : inventory.getReservedQuantity();
-
-                    availableQuantity = onHand.subtract(reserved);
-                }
+                availableQuantity = onHand.subtract(reserved);
 
                 if (availableQuantity.signum() < 0) {
                     availableQuantity = BigDecimal.ZERO;

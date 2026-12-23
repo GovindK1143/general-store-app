@@ -1,4 +1,12 @@
 package com.inventoryservice.dto;
 
-public class InventoryAvailabilityResponse {
+import java.math.BigDecimal;
+
+public record InventoryAvailabilityResponse(
+        Long storeId,
+        Long productId,
+        BigDecimal availableQuantity,
+        boolean inStock,
+        boolean lowStock
+) {
 }

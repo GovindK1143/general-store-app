@@ -1,5 +1,6 @@
 package com.posservice.security;
 
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 
 import org.springframework.context.annotation.Bean;
@@ -24,46 +25,109 @@ public class SecurityConfig {
     private final JwtAuthFilter jwtAuthFilter;
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http)
+            throws Exception {
+
         return http
                 .csrf(AbstractHttpConfigurer::disable)
+
                 .formLogin(AbstractHttpConfigurer::disable)
+
                 .httpBasic(AbstractHttpConfigurer::disable)
+
                 .sessionManagement(session -> session
-                        .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                        .sessionCreationPolicy(
+                                SessionCreationPolicy.STATELESS
+                        )
+                )
+
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(HttpMethod.GET,
-                                "/actuator/health", "/actuator/info").permitAll()
-                        .requestMatchers(
-                                "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**")
+
+                        // Allow Spring Boot error dispatches.
+                        // This prevents the error response from being
+                        // intercepted by the authentication entry point.
+                        .dispatcherTypeMatchers(DispatcherType.ERROR)
                         .permitAll()
+
+                        // Public health and API documentation endpoints.
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/actuator/health",
+                                "/actuator/info"
+                        ).permitAll()
+
+                        .requestMatchers(
+                                "/swagger-ui/**",
+                                "/swagger-ui.html",
+                                "/v3/api-docs/**",
+                                "/error"
+                        ).permitAll()
+
+                        // POS endpoints require an authenticated employee.
                         .requestMatchers("/pos/**")
-                        .hasAnyRole("ADMIN", "STORE_MANAGER", "STORE_EMPLOYEE")
-                        .anyRequest().authenticated())
+                        .hasAnyRole(
+                                "ADMIN",
+                                "STORE_MANAGER",
+                                "STORE_EMPLOYEE"
+                        )
+
+                        .anyRequest().authenticated()
+                )
+
                 .exceptionHandling(exception -> exception
-                        .authenticationEntryPoint((request, response, authException) -> {
-                            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-                            response.setContentType("application/json");
-                            response.setCharacterEncoding("UTF-8");
-                            response.getWriter().write("""
-                                    {
-                                        "success": false,
-                                        "message": "Authentication required"
-                                    }
-                                    """);
-                        })
-                        .accessDeniedHandler((request, response, accessDeniedException) -> {
-                            response.setStatus(HttpServletResponse.SC_FORBIDDEN);
-                            response.setContentType("application/json");
-                            response.setCharacterEncoding("UTF-8");
-                            response.getWriter().write("""
-                                    {
-                                        "success": false,
-                                        "message": "Access denied"
-                                    }
-                                    """);
-                        }))
-                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
+
+                        // 401: Missing or invalid authentication.
+                        .authenticationEntryPoint(
+                                (request, response, authException) -> {
+
+                                    response.setStatus(
+                                            HttpServletResponse.SC_UNAUTHORIZED
+                                    );
+
+                                    response.setContentType(
+                                            "application/json"
+                                    );
+
+                                    response.setCharacterEncoding("UTF-8");
+
+                                    response.getWriter().write("""
+                                            {
+                                                "success": false,
+                                                "message": "Authentication required"
+                                            }
+                                            """);
+                                }
+                        )
+
+                        // 403: Authenticated user without permission.
+                        .accessDeniedHandler(
+                                (request, response, accessDeniedException) -> {
+
+                                    response.setStatus(
+                                            HttpServletResponse.SC_FORBIDDEN
+                                    );
+
+                                    response.setContentType(
+                                            "application/json"
+                                    );
+
+                                    response.setCharacterEncoding("UTF-8");
+
+                                    response.getWriter().write("""
+                                            {
+                                                "success": false,
+                                                "message": "Access denied"
+                                            }
+                                            """);
+                                }
+                        )
+                )
+
+                .addFilterBefore(
+                        jwtAuthFilter,
+                        UsernamePasswordAuthenticationFilter.class
+                )
+
                 .build();
     }
 }

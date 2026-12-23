@@ -1,7 +1,7 @@
 package com.posservice.dto;
 
 public record PosContextResponse(
-        Long userId,
+        Long employeeAccountId,
         String role,
         Long storeId,
         String storeCode,

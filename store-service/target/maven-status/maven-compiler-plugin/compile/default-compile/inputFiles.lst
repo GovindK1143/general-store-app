@@ -1,10 +1,14 @@
 D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\client\AuthUserClient.java
+D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\client\EmployeeAuthClient.java
+D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\client\EmployeeAuthFeignConfig.java
 D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\config\SecurityConfig.java
 D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\controller\InternalStoreController.java
 D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\controller\StoreController.java
 D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\controller\StoreEmployeeController.java
 D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\controller\StoreOperatingHoursController.java
 D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\dto\AuthUserResponse.java
+D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\dto\EmployeeAuthAccountCreateRequest.java
+D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\dto\EmployeeAuthAccountResponse.java
 D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\dto\InternalEmployeeAssignmentResponse.java
 D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\dto\InternalStoreResponse.java
 D:\QuickMart\Backend\store-service\src\main\java\com\storeservice\dto\OnlineStoreResponse.java

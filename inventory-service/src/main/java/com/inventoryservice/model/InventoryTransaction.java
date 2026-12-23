@@ -90,6 +90,9 @@ public class InventoryTransaction {
     @Column(name = "actor_user_id")
     private Long actorUserId;
 
+    @Column(name = "actor_employee_account_id")
+    private Long actorEmployeeAccountId;
+
     @Column(name = "reason", length = 500)
     private String reason;
 

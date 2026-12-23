@@ -45,4 +45,13 @@ public class InternalStoreController {
         return ResponseEntity.ok(storeEmployeeService.getActiveAssignmentByUserId(userId));
     }
 
+
+    @GetMapping("/employees/employee-account/{employeeAccountId}/assignment")
+    @PreAuthorize("hasRole('POS_SERVICE')")
+    public ResponseEntity<InternalEmployeeAssignmentResponse> getActiveEmployeeAssignmentByEmployeeAccount(
+            @PathVariable Long employeeAccountId) {
+        return ResponseEntity.ok(
+                storeEmployeeService.getActiveAssignmentByEmployeeAccountId(employeeAccountId));
+    }
+
 }

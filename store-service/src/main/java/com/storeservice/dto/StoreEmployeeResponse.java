@@ -8,6 +8,7 @@ import com.storeservice.model.EmploymentStatus;
 public record StoreEmployeeResponse(
         Long id,
         Long userId,
+        Long employeeAccountId,
         Long storeId,
         String storeCode,
         String storeName,

@@ -1,16 +1,20 @@
 package com.employeeauth.config;
 
 import com.employeeauth.security.EmployeeJwtAuthenticationFilter;
+import com.employeeauth.security.InternalStoreServiceKeyFilter;
 
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+
 import org.springframework.http.HttpStatus;
+
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
@@ -21,9 +25,15 @@ public class SecurityConfig {
 
     private final EmployeeJwtAuthenticationFilter jwtFilter;
 
+    private final InternalStoreServiceKeyFilter internalStoreServiceKeyFilter;
+
     public SecurityConfig(
-            EmployeeJwtAuthenticationFilter jwtFilter) {
+            EmployeeJwtAuthenticationFilter jwtFilter,
+            InternalStoreServiceKeyFilter internalStoreServiceKeyFilter) {
+
         this.jwtFilter = jwtFilter;
+        this.internalStoreServiceKeyFilter =
+                internalStoreServiceKeyFilter;
     }
 
     @Bean
@@ -48,6 +58,11 @@ public class SecurityConfig {
                 )
 
                 .authorizeHttpRequests(auth -> auth
+
+                        .requestMatchers(
+                                "/internal/employee-accounts/**"
+                        ).hasRole("STORE_SERVICE")
+
                         .requestMatchers(
                                 "/employee-auth/login",
                                 "/employee-auth/refresh",
@@ -58,6 +73,11 @@ public class SecurityConfig {
                         ).permitAll()
 
                         .anyRequest().authenticated()
+                )
+
+                .addFilterBefore(
+                        internalStoreServiceKeyFilter,
+                        UsernamePasswordAuthenticationFilter.class
                 )
 
                 .addFilterBefore(
@@ -73,11 +93,19 @@ public class SecurityConfig {
         return new BCryptPasswordEncoder();
     }
 
-    /*
-     * Prevent Spring Boot from registering the JWT filter
-     * separately in the servlet container.
-     * It should execute through the Spring Security chain.
-     */
+    @Bean
+    public FilterRegistrationBean<InternalStoreServiceKeyFilter>
+    internalKeyFilterRegistration(
+            InternalStoreServiceKeyFilter filter) {
+
+        FilterRegistrationBean<InternalStoreServiceKeyFilter> registration =
+                new FilterRegistrationBean<>(filter);
+
+        registration.setEnabled(false);
+
+        return registration;
+    }
+
     @Bean
     public FilterRegistrationBean<EmployeeJwtAuthenticationFilter>
     jwtFilterRegistration(

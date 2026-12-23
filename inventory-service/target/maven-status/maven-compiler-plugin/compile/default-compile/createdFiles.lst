@@ -5,6 +5,8 @@ com\inventoryservice\repository\OutboxEventRepository.class
 com\inventoryservice\dto\PosStockSaleRequest.class
 com\inventoryservice\dto\InventoryTransactionResponse.class
 com\inventoryservice\repository\InventoryReservationRepository.class
+com\inventoryservice\dto\PosStockSaleItemRequest.class
+com\inventoryservice\controller\InternalPosInventoryAvailabilityController.class
 com\inventoryservice\exception\InventoryNotFoundException.class
 com\inventoryservice\service\OutboxEventService.class
 com\inventoryservice\service\InventoryService.class
@@ -13,6 +15,7 @@ com\inventoryservice\dto\InventoryResponse.class
 com\inventoryservice\repository\ProcessedEventRepository.class
 com\inventoryservice\repository\InventoryTransactionRepository.class
 com\inventoryservice\controller\InternalPosInventoryController.class
+com\inventoryservice\dto\PosStockBatchSaleRequest.class
 com\inventoryservice\client\ProductServiceClient.class
 com\inventoryservice\InventoryServiceApplication.class
 com\inventoryservice\exception\ReservationConflictException.class
@@ -33,6 +36,7 @@ com\inventoryservice\dto\StoreServiceResponse.class
 com\inventoryservice\exception\InsufficientStockException.class
 com\inventoryservice\event\InventoryEventPublisher.class
 com\inventoryservice\dto\ApiErrorResponse.class
+com\inventoryservice\service\PosInventoryAvailabilityService.class
 com\inventoryservice\model\StoreInventory.class
 com\inventoryservice\security\InventoryUserPrincipal.class
 com\inventoryservice\service\InventoryEventService.class
@@ -56,3 +60,4 @@ com\inventoryservice\controller\InternalInventoryReservationController.class
 com\inventoryservice\service\InventoryReservationService.class
 com\inventoryservice\client\StoreServiceClient.class
 com\inventoryservice\service\OutboxEventService$OutboxMessage.class
+com\inventoryservice\dto\PosStockBatchSaleResponse.class

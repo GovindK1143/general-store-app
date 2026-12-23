@@ -3,6 +3,7 @@ D:\QuickMart\Backend\inventory-service\src\main\java\com\inventoryservice\client
 D:\QuickMart\Backend\inventory-service\src\main\java\com\inventoryservice\config\KafkaProducerConfig.java
 D:\QuickMart\Backend\inventory-service\src\main\java\com\inventoryservice\config\OpenApiConfig.java
 D:\QuickMart\Backend\inventory-service\src\main\java\com\inventoryservice\controller\InternalInventoryReservationController.java
+D:\QuickMart\Backend\inventory-service\src\main\java\com\inventoryservice\controller\InternalPosInventoryAvailabilityController.java
 D:\QuickMart\Backend\inventory-service\src\main\java\com\inventoryservice\controller\InternalPosInventoryController.java
 D:\QuickMart\Backend\inventory-service\src\main\java\com\inventoryservice\controller\InventoryController.java
 D:\QuickMart\Backend\inventory-service\src\main\java\com\inventoryservice\controller\InventoryReservationController.java
@@ -14,6 +15,9 @@ D:\QuickMart\Backend\inventory-service\src\main\java\com\inventoryservice\dto\In
 D:\QuickMart\Backend\inventory-service\src\main\java\com\inventoryservice\dto\InventoryReservationResponse.java
 D:\QuickMart\Backend\inventory-service\src\main\java\com\inventoryservice\dto\InventoryResponse.java
 D:\QuickMart\Backend\inventory-service\src\main\java\com\inventoryservice\dto\InventoryTransactionResponse.java
+D:\QuickMart\Backend\inventory-service\src\main\java\com\inventoryservice\dto\PosStockBatchSaleRequest.java
+D:\QuickMart\Backend\inventory-service\src\main\java\com\inventoryservice\dto\PosStockBatchSaleResponse.java
+D:\QuickMart\Backend\inventory-service\src\main\java\com\inventoryservice\dto\PosStockSaleItemRequest.java
 D:\QuickMart\Backend\inventory-service\src\main\java\com\inventoryservice\dto\PosStockSaleRequest.java
 D:\QuickMart\Backend\inventory-service\src\main\java\com\inventoryservice\dto\ProductServiceResponse.java
 D:\QuickMart\Backend\inventory-service\src\main\java\com\inventoryservice\dto\StockAdjustmentRequest.java
@@ -52,4 +56,5 @@ D:\QuickMart\Backend\inventory-service\src\main\java\com\inventoryservice\servic
 D:\QuickMart\Backend\inventory-service\src\main\java\com\inventoryservice\service\InventoryService.java
 D:\QuickMart\Backend\inventory-service\src\main\java\com\inventoryservice\service\InventoryTransactionService.java
 D:\QuickMart\Backend\inventory-service\src\main\java\com\inventoryservice\service\OutboxEventService.java
+D:\QuickMart\Backend\inventory-service\src\main\java\com\inventoryservice\service\PosInventoryAvailabilityService.java
 D:\QuickMart\Backend\inventory-service\src\main\java\com\inventoryservice\service\ReservationExpiryScheduler.java

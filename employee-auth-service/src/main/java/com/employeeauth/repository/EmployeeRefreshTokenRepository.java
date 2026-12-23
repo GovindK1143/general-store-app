@@ -1,3 +1,4 @@
+
 package com.employeeauth.repository;
 
 import java.util.Optional;
@@ -23,4 +24,6 @@ public interface EmployeeRefreshTokenRepository
     Optional<EmployeeRefreshToken> findByTokenHashForUpdate(
             @Param("tokenHash") String tokenHash
     );
+
+    long deleteAllByEmployeeAccountId(Long employeeAccountId);
 }
