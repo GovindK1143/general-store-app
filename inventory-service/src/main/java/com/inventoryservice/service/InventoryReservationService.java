@@ -1130,14 +1130,17 @@ public class InventoryReservationService {
                             "Reservation " + finalStatus.name().toLowerCase()
                     );
 
-            transaction.setIdempotencyKey(
-                    "RES-" + operation
-                            + "-"
-                            + reservation.getId()
-                            + "-"
-                            + snapshot.stock().getProductId()
-            );
+            String key = "RES-" + operation + "-" + reservation.getId()
+                    + "-" + snapshot.stock().getProductId();
 
+            // A reactivated online order reuses the reservation ID. Its persisted
+            // deadline distinguishes expiry cycles and stays stable across retries.
+            if (finalStatus == ReservationStatus.EXPIRED
+                    && reservation.getBusinessReferenceType() == BusinessReferenceType.ONLINE_ORDER) {
+                key += "-" + reservation.getExpiresAt();
+            }
+
+            transaction.setIdempotencyKey(key);
             transactionRepository.save(transaction);
         }
 
