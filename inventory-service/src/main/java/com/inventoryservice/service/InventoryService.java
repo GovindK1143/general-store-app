@@ -240,10 +240,17 @@ public class InventoryService {
             Long productId,
             String authorization) {
 
-        verifyStore(storeId, authorization);
-        verifyProduct(productId, authorization);
+        verifyStore(storeId);
 
-        return getCurrentInventory(storeId, productId);
+        verifyProduct(
+                productId,
+                authorization
+        );
+
+        return getCurrentInventory(
+                storeId,
+                productId
+        );
     }
 
     @Transactional(readOnly = true)
@@ -251,7 +258,7 @@ public class InventoryService {
             Long storeId,
             String authorization) {
 
-        verifyStore(storeId, authorization);
+        verifyStore(storeId);
 
         List<StoreInventory> inventoryList =
                 inventoryRepository
@@ -424,29 +431,38 @@ public class InventoryService {
         }
     }
 
-    private StoreServiceResponse verifyStore(
-            Long storeId,
-            String authorization) {
+    // =========================================================
+    // VERIFY STORE THROUGH INTERNAL STORE SERVICE API
+    // =========================================================
+
+    private StoreServiceResponse verifyStore(Long storeId) {
 
         try {
 
             StoreServiceResponse store =
-                    storeServiceClient.getStoreById(
+                    storeServiceClient.getStoreByIdInternal(
                             storeId,
-                            authorization
+                            storeServiceKey
                     );
 
-            if (store == null || store.id() == null) {
+            // Validate Store Service response.
+            if (store == null
+                    || store.id() == null
+                    || !store.id().equals(storeId)) {
+
                 throw new ResponseStatusException(
                         HttpStatus.BAD_GATEWAY,
                         "Store Service returned an invalid response"
                 );
             }
 
+            // Verify that the store is active.
             if (!"ACTIVE".equalsIgnoreCase(store.status())) {
+
                 throw new ResponseStatusException(
                         HttpStatus.CONFLICT,
-                        "Inventory operations are not allowed for an inactive store"
+                        "Inventory operations are not allowed "
+                                + "for an inactive store"
                 );
             }
 
@@ -459,18 +475,12 @@ public class InventoryService {
                     "Store not found: " + storeId
             );
 
-        } catch (FeignException.Unauthorized exception) {
+        } catch (FeignException.Unauthorized
+                 | FeignException.Forbidden exception) {
 
             throw new ResponseStatusException(
-                    HttpStatus.UNAUTHORIZED,
-                    "Store Service rejected the authentication token"
-            );
-
-        } catch (FeignException.Forbidden exception) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.FORBIDDEN,
-                    "ADMIN authorization is required for this Store Service operation"
+                    HttpStatus.BAD_GATEWAY,
+                    "Store Service rejected Inventory Service credentials"
             );
 
         } catch (FeignException exception) {

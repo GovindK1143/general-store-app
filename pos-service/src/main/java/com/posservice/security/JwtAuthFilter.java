@@ -44,30 +44,16 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
         String token = authHeader.substring(7).trim();
 
+        PosUserPrincipal principal;
+
+        // Validate JWT separately from controller execution.
         try {
+
             if (token.isBlank()) {
                 throw new IllegalArgumentException("JWT token is empty");
             }
 
-            PosUserPrincipal principal =
-                    jwtService.extractPrincipal(token);
-
-            UsernamePasswordAuthenticationToken authentication =
-                    new UsernamePasswordAuthenticationToken(
-                            principal,
-                            null,
-                            principal.getAuthorities()
-                    );
-
-            authentication.setDetails(
-                    new WebAuthenticationDetailsSource()
-                            .buildDetails(request)
-            );
-
-            SecurityContextHolder.getContext()
-                    .setAuthentication(authentication);
-
-            filterChain.doFilter(request, response);
+            principal = jwtService.extractPrincipal(token);
 
         } catch (Exception exception) {
 
@@ -75,7 +61,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
             log.warn(
                     "Employee JWT validation failed: {}",
-                    exception.getClass().getSimpleName()
+                    exception.getMessage()
             );
 
             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
@@ -87,6 +73,26 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                         "message": "Invalid or expired token"
                     }
                     """);
+
+            return;
         }
+
+        UsernamePasswordAuthenticationToken authentication =
+                new UsernamePasswordAuthenticationToken(
+                        principal,
+                        null,
+                        principal.getAuthorities()
+                );
+
+        authentication.setDetails(
+                new WebAuthenticationDetailsSource()
+                        .buildDetails(request)
+        );
+
+        SecurityContextHolder.getContext()
+                .setAuthentication(authentication);
+
+        // Keep this outside the JWT validation try-catch.
+        filterChain.doFilter(request, response);
     }
 }

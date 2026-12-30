@@ -7,13 +7,13 @@ spring:
 
   cloud:
     gateway:
-
       globalcors:
         add-to-simple-url-handler-mapping: true
         cors-configurations:
           '[/**]':
             allowedOrigins:
               - "http://localhost:5173"
+              - "http://localhost:5174"
             allowedMethods:
               - GET
               - POST
@@ -33,12 +33,20 @@ spring:
       routes:
 
         # =========================
-        # AUTH SERVICE
+        # CUSTOMER AUTH SERVICE
         # =========================
         - id: AUTH-SERVICE
           uri: lb://AUTH-SERVICE
           predicates:
             - Path=/auth/**
+
+        # =========================
+        # EMPLOYEE AUTH SERVICE
+        # =========================
+        - id: EMPLOYEE-AUTH-SERVICE
+          uri: lb://employee-auth-service
+          predicates:
+            - Path=/employee-auth/**
 
         # =========================
         # USER SERVICE
@@ -83,7 +91,6 @@ spring:
         # =========================
         # STORE SERVICE
         # =========================
-
         - id: store-service
           uri: lb://STORE-SERVICE
           predicates:
@@ -103,7 +110,7 @@ spring:
         - id: POS-SERVICE
           uri: lb://POS-SERVICE
           predicates:
-           - Path=/pos/**
+            - Path=/pos/**
 
 eureka:
   instance:

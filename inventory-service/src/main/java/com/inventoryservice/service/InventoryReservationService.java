@@ -158,11 +158,7 @@ public class InventoryReservationService {
 
         // Confirm that the store remains active and supports online orders.
         StoreServiceResponse store =
-                verifyStore(
-                        reservation.getStoreId(),
-                        null,
-                        true
-                );
+                verifyStore(reservation.getStoreId());
 
         if (!Boolean.TRUE.equals(store.onlineFulfillmentEnabled())) {
             throw new ReservationConflictException(
@@ -449,13 +445,11 @@ public class InventoryReservationService {
             );
         }
 
-        // Verify the store using the correct caller identity.
+        // Inventory Service authenticates the caller.
+        // Store Service authenticates Inventory Service.
+
         StoreServiceResponse store =
-                verifyStore(
-                        request.storeId(),
-                        authorization,
-                        internalCall
-                );
+                verifyStore(request.storeId());
 
         // Online orders must use stores enabled for online fulfillment.
         if (request.businessReferenceType()
@@ -1376,34 +1370,23 @@ public class InventoryReservationService {
 
 
     // =========================================================
-    // VERIFY STORE THROUGH STORE SERVICE
+    // VERIFY STORE THROUGH INTERNAL STORE SERVICE API
     // =========================================================
 
-    private StoreServiceResponse verifyStore(
-            Long storeId,
-            String authorization,
-            boolean internalCall) {
+    private StoreServiceResponse verifyStore(Long storeId) {
 
         try {
 
-            StoreServiceResponse store;
+            StoreServiceResponse store =
+                    storeServiceClient.getStoreByIdInternal(
+                            storeId,
+                            storeServiceKey
+                    );
 
-            if (internalCall) {
-
-                store = storeServiceClient.getStoreByIdInternal(
-                        storeId,
-                        storeServiceKey
-                );
-
-            } else {
-
-                store = storeServiceClient.getStoreById(
-                        storeId,
-                        authorization
-                );
-            }
-
-            if (store == null || store.id() == null) {
+            // Validate Store Service response.
+            if (store == null
+                    || store.id() == null
+                    || !store.id().equals(storeId)) {
 
                 throw new ResponseStatusException(
                         HttpStatus.BAD_GATEWAY,
@@ -1411,10 +1394,12 @@ public class InventoryReservationService {
                 );
             }
 
+            // Allow reservations only for active stores.
             if (!"ACTIVE".equalsIgnoreCase(store.status())) {
 
                 throw new ReservationConflictException(
-                        "Inventory reservation is not allowed for an inactive store"
+                        "Inventory reservation is not allowed "
+                                + "for an inactive store"
                 );
             }
 
@@ -1426,18 +1411,12 @@ public class InventoryReservationService {
                     "Store not found: " + storeId
             );
 
-        } catch (FeignException.Unauthorized exception) {
+        } catch (FeignException.Unauthorized
+                 | FeignException.Forbidden exception) {
 
             throw new ResponseStatusException(
-                    HttpStatus.UNAUTHORIZED,
-                    "Store Service rejected the authentication token"
-            );
-
-        } catch (FeignException.Forbidden exception) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.FORBIDDEN,
-                    "ADMIN authorization is required by Store Service"
+                    HttpStatus.BAD_GATEWAY,
+                    "Store Service rejected Inventory Service credentials"
             );
 
         } catch (FeignException exception) {

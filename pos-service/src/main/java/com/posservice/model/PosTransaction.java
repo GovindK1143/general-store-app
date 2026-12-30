@@ -38,8 +38,11 @@ public class PosTransaction {
     @Column(name = "store_id", nullable = false)
     private Long storeId;
 
-    @Column(name = "employee_user_id", nullable = false)
+    @Column(name = "employee_user_id")
     private Long employeeUserId;
+
+    @Column(name = "employee_account_id")
+    private Long employeeAccountId;
 
     @Column(name = "customer_user_id")
     private Long customerUserId;
@@ -74,11 +77,24 @@ public class PosTransaction {
     @Column(name = "payment_status", nullable = false, length = 20)
     private String paymentStatus = "PENDING";
 
+    @Column(
+            name = "inventory_deduction_status",
+            nullable = false,
+            length = 20
+    )
+    private String inventoryDeductionStatus = "PENDING";
+
     @Column(name = "payment_intent_id")
     private Long paymentIntentId;
 
     @Column(name = "payment_method", length = 30)
     private String paymentMethod;
+
+    @Column(name = "payment_reference", length = 120)
+    private String paymentReference;
+
+    @Column(name = "payment_confirmed_at")
+    private LocalDateTime paymentConfirmedAt;
 
     @Column(name = "cash_received", precision = 12, scale = 2)
     private BigDecimal cashReceived;

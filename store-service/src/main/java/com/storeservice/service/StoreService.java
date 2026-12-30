@@ -257,6 +257,12 @@ public class StoreService {
                 store.getId(),
                 store.getStoreCode(),
                 store.getStoreName(),
+                store.getAddressLine1(),
+                store.getAddressLine2(),
+                store.getCity(),
+                store.getState(),
+                store.getPincode(),
+                store.getGstin(),
                 store.getOnlineFulfillmentEnabled(),
                 store.getStatus().name(),
                 store.getTimezone()

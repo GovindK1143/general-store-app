@@ -1,9 +1,5 @@
-
 package com.inventoryservice.service;
 
-import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -17,7 +13,6 @@ import com.inventoryservice.repository.OutboxEventRepository;
 
 import lombok.extern.slf4j.Slf4j;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -27,15 +22,35 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Slf4j
 public class OutboxEventService {
 
-    private static final int MAX_RETRIES = 10;
+    // =========================================================
+    // CONFIGURATION
+    // =========================================================
+
+    private static final int MAX_FAILURES = 10;
+
+    private static final int MAX_PER_POLL = 50;
+
+    // =========================================================
+    // DEPENDENCIES
+    // =========================================================
 
     private final OutboxEventRepository outboxRepository;
 
     private final InventoryEventPublisher eventPublisher;
 
-    private final AtomicBoolean publishing = new AtomicBoolean(false);
-
     private final TransactionTemplate transactionTemplate;
+
+    /*
+     * Prevent overlapping scheduler execution
+     * inside the same application instance.
+     */
+
+    private final AtomicBoolean publishing =
+            new AtomicBoolean(false);
+
+    // =========================================================
+    // CONSTRUCTOR
+    // =========================================================
 
     public OutboxEventService(
             OutboxEventRepository outboxRepository,
@@ -44,6 +59,7 @@ public class OutboxEventService {
 
         this.outboxRepository = outboxRepository;
         this.eventPublisher = eventPublisher;
+
         this.transactionTemplate =
                 new TransactionTemplate(transactionManager);
     }
@@ -58,46 +74,143 @@ public class OutboxEventService {
     )
     public void publishPendingEvents() {
 
-        // Prevent overlapping execution in this application instance.
+        /*
+         * Prevent overlapping execution within
+         * this application instance.
+         */
+
         if (!publishing.compareAndSet(false, true)) {
             return;
         }
 
         try {
 
-            List<OutboxMessage> messages = claimNextBatch();
+            for (
+                    int i = 0;
+                    i < MAX_PER_POLL
+                            && !Thread.currentThread().isInterrupted();
+                    i++
+            ) {
 
-            for (OutboxMessage message : messages) {
+                // ---------------------------------------------
+                // STEP 1: CLAIM ONE EVENT
+                // ---------------------------------------------
+
+                Attempt attempt =
+                        transactionTemplate.execute(
+                                status -> claimNext()
+                        );
+
+                /*
+                 * No more eligible events or a stale
+                 * processing attempt was handled.
+                 */
+
+                if (attempt == null) {
+                    break;
+                }
+
+                // ---------------------------------------------
+                // STEP 2: PUBLISH EVENT TO KAFKA
+                // ---------------------------------------------
+
+                /*
+                 * The claim transaction has completed.
+                 *
+                 * Kafka publishing occurs outside the
+                 * database transaction.
+                 *
+                 * Other events remain available for
+                 * processing by other application instances.
+                 */
 
                 try {
 
                     eventPublisher.publish(
-                            message.eventId(),
-                            message.payload()
+                            attempt.eventId(),
+                            attempt.payload()
                     );
 
-                    markPublished(message.eventId());
-
-                } catch (Exception exception) {
+                } catch (Exception failure) {
 
                     log.error(
                             "Unable to publish outbox event {}",
-                            message.eventId(),
-                            exception
+                            attempt.eventId(),
+                            failure
                     );
 
-                    markFailed(
-                            message.eventId(),
-                            exception
+                    // Record the failed publishing attempt.
+
+                    transactionTemplate.executeWithoutResult(
+                            status -> fail(
+                                    attempt,
+                                    OutboxPublishStatus.PROCESSING,
+                                    describe(failure)
+                            )
                     );
+
+                    /*
+                     * Stop this polling cycle after a send
+                     * failure to avoid blocking on additional
+                     * Kafka sends during an outage.
+                     */
+
+                    break;
+                }
+
+                // ---------------------------------------------
+                // STEP 3: RECORD KAFKA ACKNOWLEDGEMENT
+                // ---------------------------------------------
+
+                /*
+                 * Kafka has acknowledged the event.
+                 *
+                 * If the database update fails, the event
+                 * remains eligible for lease recovery.
+                 *
+                 * Any redelivery retains the same event ID.
+                 */
+
+                try {
+
+                    transactionTemplate.executeWithoutResult(
+                            status -> {
+
+                                int updated =
+                                        outboxRepository.finishAttempt(
+                                                attempt.id(),
+                                                attempt.failures()
+                                        );
+
+                                if (updated == 0) {
+
+                                    log.warn(
+                                            "Ignored late acknowledgement "
+                                                    + "for event {}",
+                                            attempt.eventId()
+                                    );
+                                }
+                            }
+                    );
+
+                } catch (RuntimeException error) {
+
+                    log.error(
+                            "Kafka acknowledged {} but the "
+                                    + "outbox update failed",
+                            attempt.eventId(),
+                            error
+                    );
+
+                    break;
                 }
             }
 
-        } catch (Exception exception) {
+        } catch (RuntimeException error) {
 
             log.error(
-                    "Error while processing inventory outbox batch",
-                    exception
+                    "Error while processing inventory outbox",
+                    error
             );
 
         } finally {
@@ -106,237 +219,248 @@ public class OutboxEventService {
         }
     }
 
-
     // =========================================================
-    // CLAIM EVENTS
-    // Database transaction completes before Kafka publishing.
+    // CLAIM NEXT ELIGIBLE EVENT
     // =========================================================
 
-    private List<OutboxMessage> claimNextBatch() {
+    private Attempt claimNext() {
 
-        List<OutboxMessage> messages =
-                transactionTemplate.execute(status -> {
+        OutboxEvent event =
+                outboxRepository
+                        .lockNext()
+                        .orElse(null);
 
-                    List<OutboxEvent> events =
-                            outboxRepository.claimNextBatch();
-
-                    List<OutboxMessage> claimed =
-                            new ArrayList<>();
-
-                    LocalDateTime now = LocalDateTime.now();
-
-                    for (OutboxEvent event : events) {
-
-                        boolean staleProcessing =
-                                event.getPublishStatus()
-                                        == OutboxPublishStatus.PROCESSING;
-
-                        int retryCount =
-                                event.getRetryCount() == null
-                                        ? 0
-                                        : event.getRetryCount();
-
-                        // Prevent a permanently abandoned event
-                        // from being reclaimed indefinitely.
-                        if (staleProcessing
-                                && retryCount >= MAX_RETRIES) {
-
-                            event.setPublishStatus(
-                                    OutboxPublishStatus.FAILED
-                            );
-
-                            event.setProcessingStartedAt(null);
-
-                            event.setNextAttemptAt(null);
-
-                            event.setLastError(
-                                    "Maximum attempts reached after stale processing lease recovery"
-                            );
-
-                            continue;
-                        }
-
-                        if (staleProcessing) {
-                            retryCount++;
-
-                            event.setRetryCount(retryCount);
-
-                            event.setLastError(
-                                    "Recovered an abandoned processing lease"
-                            );
-                        }
-
-                        event.setPublishStatus(
-                                OutboxPublishStatus.PROCESSING
-                        );
-
-                        event.setProcessingStartedAt(now);
-
-                        event.setNextAttemptAt(null);
-
-                        claimed.add(
-                                new OutboxMessage(
-                                        event.getEventId(),
-                                        event.getPayload() == null
-                                                ? null
-                                                : event.getPayload().deepCopy()
-                                )
-                        );
-                    }
-
-                    outboxRepository.saveAllAndFlush(events);
-
-                    return claimed;
-                });
-
-        return messages == null ? List.of() : messages;
-    }
-
-
-    // =========================================================
-    // MARK EVENT AS PUBLISHED
-    // Only called after Kafka acknowledgement.
-    // =========================================================
-
-    private void markPublished(String eventId) {
-
-        transactionTemplate.executeWithoutResult(status -> {
-
-            OutboxEvent event =
-                    outboxRepository.findByEventIdForUpdate(eventId)
-                            .orElse(null);
-
-            if (event == null) {
-                return;
-            }
-
-            // Do not overwrite a state changed by another process.
-            if (event.getPublishStatus()
-                    != OutboxPublishStatus.PROCESSING) {
-                return;
-            }
-
-            event.setPublishStatus(
-                    OutboxPublishStatus.PUBLISHED
-            );
-
-            event.setPublishedAt(LocalDateTime.now());
-
-            event.setProcessingStartedAt(null);
-
-            event.setNextAttemptAt(null);
-
-            event.setLastError(null);
-
-            outboxRepository.save(event);
-        });
-    }
-
-
-    // =========================================================
-    // RETRY FAILED PUBLISHING
-    // =========================================================
-
-    private void markFailed(
-            String eventId,
-            Exception exception) {
-
-        transactionTemplate.executeWithoutResult(status -> {
-
-            OutboxEvent event =
-                    outboxRepository.findByEventIdForUpdate(eventId)
-                            .orElse(null);
-
-            if (event == null) {
-                return;
-            }
-
-            if (event.getPublishStatus()
-                    != OutboxPublishStatus.PROCESSING) {
-                return;
-            }
-
-            int retryCount =
-                    event.getRetryCount() == null
-                            ? 0
-                            : event.getRetryCount();
-
-            retryCount++;
-
-            event.setRetryCount(retryCount);
-
-            event.setLastError(
-                    truncateError(exception.getMessage())
-            );
-
-            event.setProcessingStartedAt(null);
-
-            if (retryCount >= MAX_RETRIES) {
-
-                event.setPublishStatus(
-                        OutboxPublishStatus.FAILED
-                );
-
-                event.setNextAttemptAt(null);
-
-                log.error(
-                        "Outbox event {} permanently failed after {} attempts",
-                        eventId,
-                        retryCount
-                );
-
-            } else {
-
-                event.setPublishStatus(
-                        OutboxPublishStatus.PENDING
-                );
-
-                long retryDelaySeconds =
-                        Math.min(
-                                300L,
-                                1L << Math.min(retryCount, 8)
-                        );
-
-                event.setNextAttemptAt(
-                        LocalDateTime.now()
-                                .plusSeconds(retryDelaySeconds)
-                );
-
-                log.warn(
-                        "Outbox event {} scheduled for retry {} in {} seconds",
-                        eventId,
-                        retryCount,
-                        retryDelaySeconds
-                );
-            }
-
-            outboxRepository.save(event);
-        });
-    }
-
-
-    // =========================================================
-    // ERROR HANDLING
-    // =========================================================
-
-    private String truncateError(String message) {
-
-        if (message == null || message.isBlank()) {
-            return "Unknown Kafka publishing error";
+        if (event == null) {
+            return null;
         }
 
-        return message.length() > 1000
-                ? message.substring(0, 1000)
-                : message;
+        OutboxPublishStatus state =
+                event.getPublishStatus();
+
+        Attempt attempt = new Attempt(
+                event.getId(),
+                event.getEventId(),
+                event.getRetryCount(),
+                event.getPayload()
+        );
+
+        // -----------------------------------------------------
+        // CASE 1: STALE PROCESSING LEASE
+        // -----------------------------------------------------
+
+        /*
+         * A previous publisher may have crashed,
+         * timed out or lost database connectivity.
+         *
+         * Count this abandoned attempt once and
+         * apply the normal retry delay.
+         *
+         * Delivery status is unknown because Kafka
+         * may already have received the message.
+         */
+
+        if (state == OutboxPublishStatus.PROCESSING) {
+
+            fail(
+                    attempt,
+                    state,
+                    "Processing lease expired. "
+                            + "Kafka delivery is unknown."
+            );
+
+            return null;
+        }
+
+        // -----------------------------------------------------
+        // CASE 2: UNEXPECTED EVENT STATUS
+        // -----------------------------------------------------
+
+        if (state != OutboxPublishStatus.PENDING) {
+            return null;
+        }
+
+        // -----------------------------------------------------
+        // CASE 3: RETRY BUDGET ALREADY EXHAUSTED
+        // -----------------------------------------------------
+
+        if (attempt.failures() >= MAX_FAILURES) {
+
+            fail(
+                    attempt,
+                    state,
+                    "Retry budget already exhausted before claim"
+            );
+
+            return null;
+        }
+
+        // -----------------------------------------------------
+        // CASE 4: START A NEW PUBLISHING ATTEMPT
+        // -----------------------------------------------------
+
+        int updated = outboxRepository.startAttempt(
+                attempt.id(),
+                attempt.failures()
+        );
+
+        if (updated != 1) {
+            return null;
+        }
+
+        return attempt;
     }
 
+    // =========================================================
+    // RECORD FAILED EVENT
+    // =========================================================
+
+    private void fail(
+            Attempt attempt,
+            OutboxPublishStatus state,
+            String reason) {
+
+        int previous = attempt.failures();
+
+        /*
+         * Stop incrementing once the maximum
+         * failure count is reached.
+         */
+
+        int count = previous >= MAX_FAILURES
+                ? previous
+                : previous + 1;
+
+        boolean exhausted =
+                count >= MAX_FAILURES;
+
+        // -----------------------------------------------------
+        // EXPONENTIAL RETRY BACKOFF
+        // -----------------------------------------------------
+
+        /*
+         * Failure 1: 2 seconds
+         * Failure 2: 4 seconds
+         * Failure 3: 8 seconds
+         * Failure 4: 16 seconds
+         * Failure 5: 32 seconds
+         * Failure 6: 64 seconds
+         * Failure 7: 128 seconds
+         * Failure 8: 256 seconds
+         * Failure 9: 256 seconds
+         * Failure 10: FAILED
+         */
+
+        int delaySeconds = exhausted
+                ? 0
+                : 1 << Math.min(count, 8);
+
+        // -----------------------------------------------------
+        // UPDATE DATABASE
+        // -----------------------------------------------------
+
+        int updated = outboxRepository.recordFailure(
+                attempt.id(),
+                state.name(),
+                previous,
+                count,
+                exhausted ? 1 : 0,
+                delaySeconds,
+                reason
+        );
+
+        // -----------------------------------------------------
+        // LOG PROCESSING RESULT
+        // -----------------------------------------------------
+
+        if (updated == 0) {
+
+            log.warn(
+                    "Ignored late failure for event {}",
+                    attempt.eventId()
+            );
+
+        } else if (exhausted) {
+
+            log.error(
+                    "Outbox event {} exhausted its retry "
+                            + "budget at {} failures",
+                    attempt.eventId(),
+                    count
+            );
+
+        } else {
+
+            log.warn(
+                    "Outbox event {} scheduled for retry "
+                            + "{} in {} seconds",
+                    attempt.eventId(),
+                    count,
+                    delaySeconds
+            );
+        }
+    }
 
     // =========================================================
-    // DETACHED MESSAGE SNAPSHOT
+    // EXTRACT UNDERLYING EXCEPTION DETAILS
     // =========================================================
 
-    private record OutboxMessage(
+    private String describe(Exception exception) {
+
+        Throwable cause = exception;
+
+        /*
+         * Follow nested exceptions to obtain a more
+         * useful Kafka or network error.
+         *
+         * Limit traversal to avoid pathological
+         * exception chains.
+         */
+
+        for (
+                int i = 0;
+                i < 16 && cause.getCause() != null;
+                i++
+        ) {
+            cause = cause.getCause();
+        }
+
+        String message =
+                cause.getClass().getName();
+
+        if (cause.getMessage() != null
+                && !cause.getMessage().isBlank()) {
+
+            message += ": " + cause.getMessage();
+        }
+
+        /*
+         * The database last_error column supports
+         * a maximum of 1000 characters.
+         */
+
+        int length = message.codePointCount(
+                0,
+                message.length()
+        );
+
+        if (length <= 1000) {
+            return message;
+        }
+
+        return message.substring(
+                0,
+                message.offsetByCodePoints(0, 1000)
+        );
+    }
+
+    // =========================================================
+    // PUBLISHING ATTEMPT SNAPSHOT
+    // =========================================================
+
+    private record Attempt(
+            Long id,
             String eventId,
+            int failures,
             JsonNode payload
     ) {
     }
