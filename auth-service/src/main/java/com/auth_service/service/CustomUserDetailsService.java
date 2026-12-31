@@ -25,7 +25,7 @@ public class CustomUserDetailsService implements UserDetailsService {
 
         User user = authUserCacheService.findUserByEmail(username);
 
-        if (user == null) {
+        if (user == null || user.getRole() != com.auth_service.model.Role.CUSTOMER) {
             throw new UsernameNotFoundException(
                     "User not found: " + username
             );

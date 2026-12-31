@@ -70,6 +70,10 @@ public class PosStoreContextService {
 
             storeId = assignment.storeId();
             designation = assignment.designation();
+            if (("STORE_EMPLOYEE".equals(principal.getRole()) && !"CASHIER".equals(designation))
+                    || ("STORE_MANAGER".equals(principal.getRole()) && !"STORE_MANAGER".equals(designation))) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Assignment does not permit this workspace");
+            }
 
             if (requestedStoreId != null
                     && !requestedStoreId.equals(storeId)) {

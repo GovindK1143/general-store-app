@@ -72,7 +72,7 @@ public class InventoryService {
             Long storeId,
             Long productId,
             StockAdjustmentRequest request,
-            Long actorUserId,
+            Long actorEmployeeAccountId,
             String authorization) {
 
         validateAdjustmentRequest(request);
@@ -221,7 +221,7 @@ public class InventoryService {
                 request.transactionType().name()
         );
 
-        transaction.setActorUserId(actorUserId);
+        transaction.setActorEmployeeAccountId(actorEmployeeAccountId);
         transaction.setReason(request.reason());
         transaction.setIdempotencyKey(
                 request.idempotencyKey()

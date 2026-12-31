@@ -39,6 +39,8 @@ public class PosCheckoutService {
     private final InventoryServiceClient inventoryServiceClient;
     private final StoreServiceClient storeServiceClient;
     private final PosStoreContextService storeContextService;
+    private final com.posservice.dashboard.DrawerService drawer;
+    private final com.posservice.dashboard.DashboardUpdates updates;
 
     @Value("${quickmart.security.internal.inventory-service-key}")
     private String inventoryServiceKey;
@@ -129,12 +131,14 @@ public class PosCheckoutService {
                 sale.setCashReceived(null);
                 sale.setChangeReturned(null);
             }
+            drawer.recordPayment(sale);
         } else {
             validateSamePayment(sale, request);
         }
 
         sale.setTransactionStatus("PAYMENT_PENDING");
         transactionRepository.saveAndFlush(sale);
+        updates.changed();
 
         String inventoryIdempotencyKey =
                 "POSSALE-" + sale.getId() + "-" + sale.getPosTransactionNumber();

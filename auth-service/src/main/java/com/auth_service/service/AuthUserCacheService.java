@@ -24,7 +24,7 @@ public class AuthUserCacheService {
 
         return userRepository.findByEmailIgnoreCase(
                 email.trim().toLowerCase()
-        ).orElse(null);
+        ).filter(user -> user.getRole() == com.auth_service.model.Role.CUSTOMER).orElse(null);
     }
 
     @Cacheable(
@@ -36,6 +36,6 @@ public class AuthUserCacheService {
 
         return userRepository.findByMobile(
                 mobile.trim()
-        ).orElse(null);
+        ).filter(user -> user.getRole() == com.auth_service.model.Role.CUSTOMER).orElse(null);
     }
 }

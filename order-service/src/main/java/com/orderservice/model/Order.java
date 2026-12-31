@@ -190,6 +190,9 @@ public class Order {
     @Column(name = "payment_status", nullable = false, length = 30)
     private String paymentStatus;
 
+    @Column(name = "payment_method", length = 20)
+    private String paymentMethod;
+
     /*
      * Indicates whether inventory has been successfully
      * committed for all items in the order.

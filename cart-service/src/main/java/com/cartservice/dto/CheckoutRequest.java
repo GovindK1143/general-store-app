@@ -19,4 +19,7 @@ public class CheckoutRequest {
     @NotNull(message = "Delivery address ID is required")
     @Positive(message = "Delivery address ID must be greater than zero")
     private Long addressId;
+
+    @jakarta.validation.constraints.Pattern(regexp = "UPI|CARD|NET_BANKING|WALLET")
+    private String paymentMethod;
 }

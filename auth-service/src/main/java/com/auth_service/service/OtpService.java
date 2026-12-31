@@ -26,6 +26,8 @@ public class OtpService {
 
     public void sendOtp(String mobile) {
 
+        User account = authUserCacheService.findUserByMobile(mobile.trim());
+        if (account == null || account.getRole() != com.auth_service.model.Role.CUSTOMER) return;
         String otp = String.valueOf(
                 (int) (Math.random() * 900000) + 100000
         );
@@ -64,8 +66,7 @@ public class OtpService {
         redisTemplate.delete(key);
 
         // Reuse existing mobile-user Redis cache
-        return authUserCacheService.findUserByMobile(
-                mobile.trim()
-        );
+        User user = authUserCacheService.findUserByMobile(mobile.trim());
+        return user != null && user.getRole() == com.auth_service.model.Role.CUSTOMER ? user : null;
     }
 }

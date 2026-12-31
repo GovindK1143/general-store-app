@@ -109,6 +109,7 @@ public class CartController {
                         userId,
                         request.getStoreId(),
                         request.getAddressId(),
+                        request.getPaymentMethod(),
                         authorization
                 )
         );

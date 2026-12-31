@@ -89,13 +89,13 @@ public class InventoryReservationService {
     @Transactional
     public InventoryReservationResponse createReservation(
             InventoryReservationRequest request,
-            Long actorUserId,
+            Long actorEmployeeAccountId,
             String authorization) {
 
         // Preserve the existing ADMIN/JWT-based reservation API.
         return createReservationInternal(
                 request,
-                actorUserId,
+                actorEmployeeAccountId,
                 authorization,
                 false
         );
@@ -405,7 +405,7 @@ public class InventoryReservationService {
 
     private InventoryReservationResponse createReservationInternal(
             InventoryReservationRequest request,
-            Long actorUserId,
+            Long actorEmployeeAccountId,
             String authorization,
             boolean internalCall) {
 
@@ -686,7 +686,7 @@ public class InventoryReservationService {
                     reservation.getBusinessReferenceId()
             );
 
-            transaction.setActorUserId(actorUserId);
+            transaction.setActorEmployeeAccountId(actorEmployeeAccountId);
 
             transaction.setReason(
                     "Stock reserved for "
@@ -743,7 +743,7 @@ public class InventoryReservationService {
     @Transactional
     public InventoryReservationResponse commitReservation(
             Long reservationId,
-            Long actorUserId) {
+            Long actorEmployeeAccountId) {
 
         InventoryReservation reservation =
                 reservationRepository.findByIdForUpdate(
@@ -775,7 +775,7 @@ public class InventoryReservationService {
             releaseLockedReservation(
                     reservation,
                     ReservationStatus.EXPIRED,
-                    actorUserId,
+                    actorEmployeeAccountId,
                     now
             );
 
@@ -871,7 +871,7 @@ public class InventoryReservationService {
                             snapshot,
                             saleType,
                             snapshot.quantity().negate(),
-                            actorUserId,
+                            actorEmployeeAccountId,
                             "Reservation committed"
                     );
 
@@ -937,7 +937,7 @@ public class InventoryReservationService {
     @Transactional
     public InventoryReservationResponse releaseReservation(
             Long reservationId,
-            Long actorUserId) {
+            Long actorEmployeeAccountId) {
 
         InventoryReservation reservation =
                 reservationRepository.findByIdForUpdate(
@@ -964,7 +964,7 @@ public class InventoryReservationService {
         releaseLockedReservation(
                 reservation,
                 ReservationStatus.RELEASED,
-                actorUserId,
+                actorEmployeeAccountId,
                 applicationNow()
         );
 
@@ -1042,7 +1042,7 @@ public class InventoryReservationService {
     private void releaseLockedReservation(
             InventoryReservation reservation,
             ReservationStatus finalStatus,
-            Long actorUserId,
+            Long actorEmployeeAccountId,
             LocalDateTime now) {
 
         List<InventoryReservationItem> items =
@@ -1126,7 +1126,7 @@ public class InventoryReservationService {
                             snapshot,
                             InventoryTransactionType.RESERVATION_RELEASED,
                             snapshot.quantity().negate(),
-                            actorUserId,
+                            actorEmployeeAccountId,
                             "Reservation " + finalStatus.name().toLowerCase()
                     );
 
@@ -1202,7 +1202,7 @@ public class InventoryReservationService {
             StockSnapshot snapshot,
             InventoryTransactionType type,
             BigDecimal quantityDelta,
-            Long actorUserId,
+            Long actorEmployeeAccountId,
             String reason) {
 
         InventoryTransaction transaction =
@@ -1244,7 +1244,7 @@ public class InventoryReservationService {
                 reservation.getBusinessReferenceId()
         );
 
-        transaction.setActorUserId(actorUserId);
+        transaction.setActorEmployeeAccountId(actorEmployeeAccountId);
         transaction.setReason(reason);
 
         return transaction;

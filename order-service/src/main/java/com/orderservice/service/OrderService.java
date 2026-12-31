@@ -409,6 +409,7 @@ public class OrderService {
         order.setDeliveryLatitude(selectedAddress.latitude());
         order.setDeliveryLongitude(selectedAddress.longitude());
         order.setOrderDate(LocalDateTime.now());
+        order.setPaymentMethod(request.getPaymentMethod());
         order.setOrderStatus(ORDER_PENDING);
         order.setPaymentStatus(PAYMENT_PENDING);
         order.setStockUpdated(false);

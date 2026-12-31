@@ -9,14 +9,12 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
-import org.springframework.security.access.prepost.PreAuthorize;
 
 import com.auth_service.login.ChangePasswordRequest;
 import com.auth_service.login.LoginRequest;
 import com.auth_service.login.RegisterRequest;
 import com.auth_service.login.OtpRequest;
 import com.auth_service.login.VerifyOtpRequest;
-import com.auth_service.login.StoreStaffRegisterRequest;
 import com.auth_service.model.User;
 import com.auth_service.response.LoginResponse;
 import com.auth_service.response.UserResponse;
@@ -52,17 +50,6 @@ public class AuthController {
                 .body(UserResponse.from(user));
     }
 
-    @PostMapping("/register-admin")
-    @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<UserResponse> registerAdmin(
-            @Valid @RequestBody RegisterRequest request) {
-
-        User user = authService.registerAdmin(request);
-
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(UserResponse.from(user));
-    }
-
     @PostMapping("/login")
     public ResponseEntity<?> login(
             @Valid @RequestBody LoginRequest request) {
@@ -87,6 +74,7 @@ public class AuthController {
 
         return ResponseEntity.ok(Map.of(
                 "username", authentication.getName(),
+                "role", "CUSTOMER",
                 "message", "Authenticated successfully"));
     }
 
@@ -141,40 +129,6 @@ public class AuthController {
         return ResponseEntity.ok(Map.of(
                 "success", true,
                 "message", "Password changed successfully"));
-    }
-
-    @PostMapping("/register-store-staff")
-    @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<UserResponse> registerStoreStaff(
-            @Valid @RequestBody StoreStaffRegisterRequest request) {
-
-        User user = authService.registerStoreStaff(request);
-
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(UserResponse.from(user));
-    }
-
-    @GetMapping("/admin/users/{userId}")
-    @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<UserResponse> getUserByIdForAdmin(
-            @PathVariable Long userId) {
-
-        return ResponseEntity.ok(
-                UserResponse.from(
-                        authService.getUserByIdForAdmin(userId)));
-    }
-
-    @DeleteMapping("/admin/store-staff/{userId}")
-    @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<?> deleteStoreStaffForAdmin(
-            @PathVariable Long userId) {
-
-        authService.deleteStoreStaffForAdmin(userId);
-
-        return ResponseEntity.ok(Map.of(
-                "success", true,
-                "message", "Store staff login account deleted",
-                "userId", userId));
     }
 
     private LoginResponse createLoginResponse(User user) {

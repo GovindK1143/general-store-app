@@ -337,6 +337,7 @@ public class CartService {
             Long userId,
             Long storeId,
             Long addressId,
+            String paymentMethod,
             String authorization) {
         {
 
@@ -396,7 +397,8 @@ public class CartService {
                     new CreateOrderRequest(
                             storeId,
                             addressId,
-                            orderItems
+                            orderItems,
+                            paymentMethod
                     );
 
             log.info(

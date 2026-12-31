@@ -27,4 +27,7 @@ public class CreateOrderRequest {
     @NotEmpty(message = "Order must contain at least one item")
     @Valid
     private List<OrderItemRequest> items;
+
+    @jakarta.validation.constraints.Pattern(regexp = "UPI|CARD|NET_BANKING|WALLET")
+    private String paymentMethod;
 }

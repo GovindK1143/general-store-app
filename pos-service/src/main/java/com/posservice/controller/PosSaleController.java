@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/pos/sales")
 @RequiredArgsConstructor
+@org.springframework.security.access.prepost.PreAuthorize("hasRole('STORE_EMPLOYEE')")
 public class PosSaleController {
 
     private final PosCartService posCartService;

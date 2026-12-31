@@ -54,7 +54,7 @@ public class JwtFilter extends OncePerRequestFilter {
 
             String email = claims.getSubject();
 
-            if (email != null &&
+            if ("CUSTOMER".equals(claims.get("role")) && email != null &&
                     SecurityContextHolder
                             .getContext()
                             .getAuthentication() == null) {
