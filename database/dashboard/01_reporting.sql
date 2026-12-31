@@ -14,7 +14,8 @@ CREATE OR REPLACE SQL SECURITY DEFINER VIEW qm_people AS
  SELECT a.id,a.name,a.role,a.account_status,e.store_id,e.designation,e.employee_code,e.employment_status
  FROM employee_auth_db.employee_accounts a LEFT JOIN store_db.store_employees e ON e.employee_account_id=a.id;
 CREATE OR REPLACE SQL SECURITY DEFINER VIEW qm_team AS
- SELECT e.employee_account_id AS id,COALESCE(a.name,e.employee_code) AS name,a.account_status,
+ SELECT e.employee_account_id AS id,COALESCE(CONVERT(a.name USING utf8mb4) COLLATE utf8mb4_bin,
+          CONVERT(e.employee_code USING utf8mb4) COLLATE utf8mb4_bin) AS name,a.account_status,
  e.store_id,e.designation,e.employee_code,e.employment_status
  FROM store_db.store_employees e LEFT JOIN employee_auth_db.employee_accounts a ON a.id=e.employee_account_id;
 CREATE OR REPLACE SQL SECURITY DEFINER VIEW qm_customers AS

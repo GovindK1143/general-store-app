@@ -13,6 +13,14 @@ Use `feat/role-dashboards` from the backend, POS and customer repositories toget
 
 The existing ADMIN role represents Super Admin. Keep credentials in `employee_auth_db.employee_accounts`, linked by `employee_account_id` to the employment and store profile in `store_db.store_employees`. Register new staff through the POS employee directory. The customer service issues customer sessions only. A legacy customer-app admin bookmark sends visitors to the POS login without forwarding credentials.
 
+## Read-only identity check
+
+From the MySQL command line run `SOURCE D:/QuickMart/Backend/database/dashboard/00_staff_preflight.sql;` before any writes. Adjust the path if needed. It returns one row per legacy staff identity under the expected unique mappings. Compare the row count with `SELECT COUNT(*) FROM users_db.users WHERE role <> 'CUSTOMER';`. Investigate missing or repeated IDs. Accounts with only an employee ID are outside that legacy count.
+
+Compare `linked_id` with `email_match_id`. Resolve every conflict, including an email already owned by another profile, before migrating. An account-required result is a candidate for review. Check its store, role, and sign-in eligibility. Leave existing employee accounts and their passwords intact. Do not infer identity from matching numeric IDs or a shared store. Rerun the check after the account migration and verify sign-in before considering retirement.
+
+The scripts explicitly compare role text and normalized emails in utf8mb4 using the same binary collation. This accommodates databases using different utf8mb4 defaults without changing table definitions. A difference in accents still requires review.
+
 ## Deployment order
 
 1. Back up all schemas. Test on a restored copy first. Pause staff changes and finish or record pending checkouts before cutover. Keep the existing POS, inventory, employee and store schema migrations in place. The dashboard uses MySQL 8 views on the shared server configured for QuickMart. Verify all schema names first, especially `users_db`, `order_db` and `payment_db`.
